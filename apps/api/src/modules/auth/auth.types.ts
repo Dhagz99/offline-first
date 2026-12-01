@@ -18,3 +18,30 @@ export interface LoginDTO {
     username: string;
     password: string;
 }
+
+
+export type AuthenticationMode =
+    | "CENTRAL"
+    | "BRANCH";
+
+export interface AccessTokenInput {
+    id: string;
+}
+
+export interface AccessTokenPayload {
+    id: string;
+
+    mode: AuthenticationMode;
+
+    branchId: string | null;
+
+    jti: string;
+
+    iat: number;
+
+    exp: number;
+
+    iss: string;
+
+    aud: string;
+}

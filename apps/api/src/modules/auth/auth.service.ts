@@ -49,10 +49,8 @@ export async function getAuthenticatedUser(
    LOGIN USER
 ========================= */
 
-export async function loginUser(
-    params: LoginDTO
-) {
 
+export async function loginUser(params: LoginDTO) {
     const { username, password } = params;
 
     const user =
@@ -60,7 +58,7 @@ export async function loginUser(
             username
         );
 
-    if (!user) {
+    if (!user || !user.isActive) {
         throw new AppError(
             "Invalid username or password",
             401,
@@ -68,31 +66,28 @@ export async function loginUser(
         );
     }
 
-    const isPasswordValid =
-        await verifyPassword(
-            password,
-            user.password
-        );
+    const isPasswordValid = await verifyPassword(
+        password,
+        user.password
+    );
 
-    if (
-        !isPasswordValid ||
-        !canAuthenticateUser(user)
-    ) {
+    if (!isPasswordValid) {
         throw new AppError(
             "Invalid username or password",
             401,
             ErrorCodes.INVALID_CREDENTIALS
         );
     }
+
+    // Phase 5.1: validate branch access.
+    assertUserAccess(user);
 
     const authenticatedUser =
         mapAuthenticatedUser(user);
 
+    // Phase 5.2: generate installation-specific JWT.
     const token = generateAccessToken({
-        id: authenticatedUser.id,
-        username: authenticatedUser.username,
-        roles: authenticatedUser.roles,
-        permissions: authenticatedUser.permissions,
+        id: user.id,
     });
 
     return {

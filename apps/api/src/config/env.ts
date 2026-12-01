@@ -40,8 +40,12 @@ const envSchema = z.object({
 
     DATABASE_URL: z.string(),
 
-    JWT_SECRET: z.string().min(32),
-    JWT_EXPIRES_IN: z.string().default("1d"),
+    JWT_SECRET: z
+        .string()
+        .min(32, "JWT_SECRET must contain at least 32 characters"),
+    JWT_EXPIRES_IN: z
+        .string()
+        .default("8h"),
 
     FRONTEND_URL: z.string().url(),
     FRONTEND_LAN_URL: z.string().url(),

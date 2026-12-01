@@ -1,96 +1,94 @@
-import jwt from "jsonwebtoken";
+
+import jwt, { type SignOptions } from "jsonwebtoken";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
 import { env } from "@/config/env";
-import { appConfig } from "@/config/app.config";
-import { jwtConfig } from "@/config/jwt.config";
+import { tokenConfig } from "@/config/token.config";
 
 import type {
-    JwtPayload,
-} from "@/modules/auth/auth.types";
+    AccessTokenInput,
+    AccessTokenPayload,
+} from "../auth.types";
 
-/* =========================
-   TOKEN CONFIGURATION
-========================= */
-
-const issuer = appConfig.isCentral
-    ? "offline-first-central"
-    : `offline-first-branch:${appConfig.branch.id}`;
-
-const audience = "offline-first-web";
-
-const tokenPayloadSchema = z.object({
+const accessTokenPayloadSchema = z.object({
     id: z.uuid(),
 
-    username: z.string().min(1),
+    mode: z.enum(["CENTRAL", "BRANCH"]),
 
-    roles: z.array(z.string()),
+    branchId: z.uuid().nullable(),
 
-    permissions: z.array(z.string()),
+    jti: z.uuid(),
+
+    iat: z.number().int(),
+
+    exp: z.number().int(),
+
+    iss: z.string(),
+
+    aud: z.string(),
 });
 
-/* =========================
-   GENERATE ACCESS TOKEN
-========================= */
-
 export function generateAccessToken(
-    payload: JwtPayload
+    user: AccessTokenInput
 ): string {
+    const payload = {
+        id: user.id,
+        mode: tokenConfig.mode,
+        branchId: tokenConfig.branchId,
+    };
+
+    const options: SignOptions = {
+        algorithm: tokenConfig.algorithm,
+
+        expiresIn:
+            env.JWT_EXPIRES_IN as SignOptions["expiresIn"],
+
+        issuer: tokenConfig.issuer,
+
+        audience: tokenConfig.audience,
+
+        jwtid: randomUUID(),
+    };
 
     return jwt.sign(
         payload,
         env.JWT_SECRET,
-        {
-            algorithm: "HS256",
-
-            expiresIn:
-                jwtConfig.accessTokenExpiresIn,
-
-            issuer,
-
-            audience,
-        }
+        options
     );
 }
 
-/* =========================
-   VERIFY ACCESS TOKEN
-========================= */
-
 export function verifyToken(
     token: string
-): JwtPayload {
-
+): AccessTokenPayload {
     const decoded = jwt.verify(
         token,
         env.JWT_SECRET,
         {
-            algorithms: ["HS256"],
+            algorithms: [
+                tokenConfig.algorithm,
+            ],
 
-            issuer,
+            issuer: tokenConfig.issuer,
 
-            audience,
+            audience: tokenConfig.audience,
         }
     );
 
-    return tokenPayloadSchema.parse(decoded);
-}
+    const payload =
+        accessTokenPayloadSchema.parse(decoded);
 
-/* =========================
-   DECODE TOKEN
-   NOT FOR AUTHORIZATION
-========================= */
+    if (payload.mode !== tokenConfig.mode) {
+        throw new Error(
+            "Invalid authentication mode"
+        );
+    }
 
-export function decodeToken(
-    token: string
-): JwtPayload | null {
+    if (payload.branchId !== tokenConfig.branchId) {
+        throw new Error(
+            "Invalid authentication branch"
+        );
+    }
 
-    const decoded = jwt.decode(token);
-
-    const parsed =
-        tokenPayloadSchema.safeParse(decoded);
-
-    return parsed.success
-        ? parsed.data
-        : null;
+    return payload;
 }

@@ -1,35 +1,38 @@
-import { env } from "./env";
-import { appConfig } from "./app.config";
+
+import type { CookieOptions } from "express";
+
+import { env } from "@/config/env";
+import { tokenConfig } from "@/config/token.config";
 
 const isProduction =
     env.NODE_ENV === "production";
 
-const cookieSuffix = appConfig.isCentral
-    ? "central"
-    : `branch_${appConfig.branch.id}`;
+const cookieNamespace =
+    tokenConfig.mode === "CENTRAL"
+        ? "central"
+        : `branch_${tokenConfig.branchId}`;
+
+const cookieOptions: CookieOptions = {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: "lax",
+    path: "/",
+};
 
 export const authConfig = {
-
     accessTokenCookie:
-        `access_token_${cookieSuffix}`,
+        `access_token_${cookieNamespace}`,
 
     refreshTokenCookie:
-        `refresh_token_${cookieSuffix}`,
+        `refresh_token_${cookieNamespace}`,
 
-    accessTokenCookieMaxAge:
-        24 * 60 * 60 * 1000,
+    accessTokenOptions: {
+        ...cookieOptions,
+        maxAge: 8 * 60 * 60 * 1000,
+    } satisfies CookieOptions,
 
-    refreshTokenCookieMaxAge:
-        7 * 24 * 60 * 60 * 1000,
-
-    cookieOptions: {
-        httpOnly: true,
-
-        secure: isProduction,
-
-        sameSite: "lax" as const,
-
-        path: "/",
-    },
-
-} as const;
+    refreshTokenOptions: {
+        ...cookieOptions,
+        maxAge: 30 * 24 * 60 * 60 * 1000,
+    } satisfies CookieOptions,
+};

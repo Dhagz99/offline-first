@@ -13,6 +13,7 @@ import { AppError } from "@/errors/app-error";
 import { ErrorCodes } from "@/errors/error-codes";
 
 import * as service from "./auth.service";
+import { env } from "@/config/env";
 
 /* =========================
    LOGIN SCHEMA
@@ -61,17 +62,10 @@ export async function loginController(
         );
 
         res.cookie(
-            authConfig.accessTokenCookie,
-
-            token,
-
-            {
-                ...authConfig.cookieOptions,
-
-                maxAge:
-                    authConfig.accessTokenCookieMaxAge,
-            }
-        );
+    authConfig.accessTokenCookie,
+    result.token,
+    authConfig.accessTokenOptions
+);
 
         return sendSuccess(
             res,
@@ -135,15 +129,15 @@ export async function logout(
 
     try {
 
-        res.clearCookie(
-            authConfig.accessTokenCookie,
-            authConfig.cookieOptions
-        );
-
-        res.clearCookie(
-            authConfig.refreshTokenCookie,
-            authConfig.cookieOptions
-        );
+       res.clearCookie(
+    authConfig.accessTokenCookie,
+    {
+        httpOnly: true,
+        secure: env.NODE_ENV === "production",
+        sameSite: "lax",
+        path: "/",
+    }
+);
 
         return sendSuccess(
             res,

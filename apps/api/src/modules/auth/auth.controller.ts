@@ -61,11 +61,11 @@ export async function loginController(
             "no-store"
         );
 
-        res.cookie(
-    authConfig.accessTokenCookie,
-    result.token,
-    authConfig.accessTokenOptions
-);
+            res.cookie(
+                authConfig.accessTokenCookie,
+                token,
+                authConfig.accessTokenOptions
+            );
 
         return sendSuccess(
             res,

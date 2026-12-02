@@ -1,34 +1,68 @@
 import { authenticateSocket } from "./socket-auth";
-import { chatHandler } from "./handlers/chat.handler";
-import { notificationHandler } from "./handlers/notification.handler";
-import { AppSocketServer } from "./socket.types";
+
+import type {
+    AppSocketServer,
+} from "./socket.types";
 
 let ioInstance: AppSocketServer | null = null;
 
-export function registerSocketHandlers(io: AppSocketServer) {
-    // Store initialized Socket.IO server
+/* ==========================================
+   REGISTER SOCKET HANDLERS
+========================================== */
+
+export function registerSocketHandlers(
+    io: AppSocketServer
+) {
     ioInstance = io;
 
-    // Authentication middleware
+    /* ======================================
+       AUTHENTICATION
+    ====================================== */
+
     io.use(authenticateSocket);
 
+    /* ======================================
+       CONNECTION
+    ====================================== */
+
     io.on("connection", (socket) => {
-        console.log("Socket connected:", socket.id);
-        console.log("Authenticated user:", socket.data.user);
+        const { user, session } = socket.data;
 
-        notificationHandler(io, socket);
-        chatHandler(io, socket);
+        console.info("[SOCKET] Connected", {
+            socketId: socket.id,
+            userId: user.id,
+            username: user.username,
+            roles: user.roles,
+            mode: session.mode,
+            branchId: session.branchId,
+            expiresAt: new Date(
+                session.expiresAt
+            ).toISOString(),
+        });
 
-        socket.on("disconnect", () => {
-            console.log("Disconnected");
+        /* ==================================
+           DISCONNECTION
+        ================================== */
+
+        socket.on("disconnect", (reason) => {
+            console.info("[SOCKET] Disconnected", {
+                socketId: socket.id,
+                username: user.username,
+                reason,
+            });
         });
     });
 }
 
+/* ==========================================
+   GET SOCKET INSTANCE
+========================================== */
 
 export function getIO(): AppSocketServer {
     if (!ioInstance) {
-        throw new Error("Socket.IO is not initialized");
+        throw new Error(
+            "Socket.IO is not initialized"
+        );
     }
 
     return ioInstance;

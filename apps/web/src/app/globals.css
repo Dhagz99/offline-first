@@ -132,3 +132,72 @@
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
+
+
+
+/* ==========================================
+   AUTHENTICATION ANIMATIONS
+========================================== */
+
+/* SUBTLE SCREEN ENTRANCE */
+
+@keyframes auth-screen-enter {
+  from {
+    transform: translate3d(0, 4px, 0);
+  }
+
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.auth-screen-enter {
+  animation: auth-screen-enter
+    200ms cubic-bezier(0.16, 1, 0.3, 1)
+    both;
+}
+
+/* SMOOTH SPINNER */
+
+@keyframes auth-spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.auth-spinner {
+  animation: auth-spin 1.5s linear infinite;
+  will-change: transform;
+}
+
+/* INDETERMINATE PROGRESS */
+
+@keyframes auth-progress {
+  from {
+    transform: translate3d(-110%, 0, 0);
+  }
+
+  to {
+    transform: translate3d(260%, 0, 0);
+  }
+}
+
+.auth-progress {
+  animation: auth-progress 1.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* REDUCED MOTION ACCESSIBILITY */
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-screen-enter,
+  .auth-spinner,
+  .auth-progress {
+    animation: none;
+    will-change: auto;
+  }
+}

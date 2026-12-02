@@ -4,7 +4,6 @@ import { AppError } from "@/errors/app-error";
 import { ErrorCodes } from "@/errors/error-codes";
 
 import type { LoginDTO } from "./auth.types";
-
 import {
     generateAccessToken,
 } from "./internal/token.service";
@@ -28,7 +27,6 @@ import {
 export async function getAuthenticatedUser(
     userId: string
 ) {
-
     const user =
         await authRepository.findByIdWithRoles(
             userId
@@ -44,14 +42,19 @@ export async function getAuthenticatedUser(
 
     return mapAuthenticatedUser(user);
 }
-
 /* =========================
    LOGIN USER
 ========================= */
 
 
-export async function loginUser(params: LoginDTO) {
+export async function loginUser(
+    params: LoginDTO
+) {
     const { username, password } = params;
+
+    // ==========================================
+    // 1. RETRIEVE LOCAL USER
+    // ==========================================
 
     const user =
         await authRepository.findByUsernameWithRoles(
@@ -66,6 +69,10 @@ export async function loginUser(params: LoginDTO) {
         );
     }
 
+    // ==========================================
+    // 2. VERIFY PASSWORD
+    // ==========================================
+
     const isPasswordValid = await verifyPassword(
         password,
         user.password
@@ -79,16 +86,36 @@ export async function loginUser(params: LoginDTO) {
         );
     }
 
-    // Phase 5.1: validate branch access.
-    assertUserAccess(user);
+    // ==========================================
+    // 3. VALIDATE BRANCH ACCESS
+    // ==========================================
+
+    if (!canAuthenticateUser(user)) {
+        throw new AppError(
+            "Authentication failed",
+            401,
+            ErrorCodes.INVALID_CREDENTIALS
+        );
+    }
+
+    // ==========================================
+    // 4. MAP AUTHENTICATED USER
+    // ==========================================
 
     const authenticatedUser =
         mapAuthenticatedUser(user);
 
-    // Phase 5.2: generate installation-specific JWT.
+    // ==========================================
+    // 5. GENERATE INSTALLATION-SPECIFIC JWT
+    // ==========================================
+
     const token = generateAccessToken({
         id: user.id,
     });
+
+    // ==========================================
+    // 6. RETURN AUTHENTICATION RESULT
+    // ==========================================
 
     return {
         token,

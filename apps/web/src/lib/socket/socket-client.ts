@@ -21,6 +21,7 @@ export function createSocket() {
             reconnectionDelayMax: 10000,
 
             timeout: 10000,
+
         }
     );
 }

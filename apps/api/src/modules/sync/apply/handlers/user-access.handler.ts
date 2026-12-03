@@ -1,3 +1,4 @@
+
 import type {
     Prisma,
 } from "../../../../../generated/prisma/client";
@@ -7,9 +8,151 @@ import type {
     UserAccessDeletePayload,
 } from "@repo/shared";
 
-/* =========================
+import {
+    SyncApplyError,
+} from "../sync-apply.types";
+
+/* ==========================================
+   REVOKED USER CONFIGURATION
+========================================== */
+
+const REVOKED_USERNAME_PREFIX = "__revoked__";
+
+function generateRevokedUsername(
+    userId: string
+): string {
+
+    return `${REVOKED_USERNAME_PREFIX}${userId}`;
+}
+
+/* ==========================================
+   ARCHIVE REVOKED USER
+========================================== */
+
+async function archiveRevokedUser(
+    tx: Prisma.TransactionClient,
+
+    userId: string
+): Promise<void> {
+
+    await tx.user.updateMany({
+        where: {
+            id: userId,
+
+            isActive: false,
+
+            branches: {
+                none: {},
+            },
+
+            roles: {
+                none: {},
+            },
+        },
+
+        data: {
+            username:
+                generateRevokedUsername(userId),
+
+            email: null,
+
+            isActive: false,
+        },
+    });
+}
+
+/* ==========================================
+   RESOLVE LEGACY USER IDENTITY CONFLICTS
+========================================== */
+
+async function resolveUserIdentityConflicts(
+    tx: Prisma.TransactionClient,
+
+    user: UserAccessPayload["user"]
+): Promise<void> {
+
+    const identityConditions: Prisma.UserWhereInput[] = [
+        {
+            username: user.username,
+        },
+    ];
+
+    if (user.email !== null && user.email !== undefined) {
+
+        identityConditions.push({
+            email: user.email,
+        });
+    }
+
+    const conflictingUsers =
+        await tx.user.findMany({
+            where: {
+                id: {
+                    not: user.id,
+                },
+
+                OR: identityConditions,
+            },
+
+            select: {
+                id: true,
+
+                isActive: true,
+
+                _count: {
+                    select: {
+                        branches: true,
+
+                        roles: true,
+                    },
+                },
+            },
+        });
+
+    for (const conflictingUser of conflictingUsers) {
+
+        /* ==================================
+           NEVER ARCHIVE AN AUTHORIZED USER
+        ================================== */
+
+        if (
+            conflictingUser.isActive ||
+            conflictingUser._count.branches > 0 ||
+            conflictingUser._count.roles > 0
+        ) {
+
+            throw new SyncApplyError(
+                "DATABASE_CONFLICT",
+                "Incoming user identity conflicts with an existing local account that has not been fully revoked"
+            );
+        }
+
+        /* ==================================
+           ARCHIVE LEGACY REVOKED ACCOUNT
+        ================================== */
+
+        await archiveRevokedUser(
+            tx,
+
+            conflictingUser.id
+        );
+
+        console.info(
+            "[SYNC USER] Revoked identity archived",
+            {
+                archivedUserId:
+                    conflictingUser.id,
+
+                incomingUserId:
+                    user.id,
+            }
+        );
+    }
+}
+
+/* ==========================================
    UPSERT USER ACCESS
-========================= */
+========================================== */
 
 export async function applyUserAccessUpsert(
     tx: Prisma.TransactionClient,
@@ -17,9 +160,19 @@ export async function applyUserAccessUpsert(
     payload: UserAccessPayload
 ) {
 
-    /* =========================
+    /* ======================================
+       RESOLVE USER IDENTITY CONFLICTS
+    ====================================== */
+
+    await resolveUserIdentityConflicts(
+        tx,
+
+        payload.user
+    );
+
+    /* ======================================
        UPSERT PERMISSIONS
-    ========================= */
+    ====================================== */
 
     for (const permission of payload.permissions) {
 
@@ -52,9 +205,9 @@ export async function applyUserAccessUpsert(
         });
     }
 
-    /* =========================
+    /* ======================================
        UPSERT ROLES
-    ========================= */
+    ====================================== */
 
     for (const role of payload.roles) {
 
@@ -87,9 +240,9 @@ export async function applyUserAccessUpsert(
         });
     }
 
-    /* =========================
+    /* ======================================
        REPLACE ROLE PERMISSIONS
-    ========================= */
+    ====================================== */
 
     for (const role of payload.roles) {
 
@@ -112,9 +265,9 @@ export async function applyUserAccessUpsert(
         }
     }
 
-    /* =========================
+    /* ======================================
        UPSERT USER
-    ========================= */
+    ====================================== */
 
     const {
         id: userId,
@@ -145,9 +298,9 @@ export async function applyUserAccessUpsert(
         update: userData,
     });
 
-    /* =========================
+    /* ======================================
        REPLACE USER ROLES
-    ========================= */
+    ====================================== */
 
     await tx.userRole.deleteMany({
         where: {
@@ -175,9 +328,9 @@ export async function applyUserAccessUpsert(
         });
     }
 
-    /* =========================
+    /* ======================================
        REPLACE BRANCH ASSIGNMENT
-    ========================= */
+    ====================================== */
 
     await tx.userBranch.deleteMany({
         where: {
@@ -185,27 +338,30 @@ export async function applyUserAccessUpsert(
         },
     });
 
-    await tx.userBranch.createMany({
-        data: payload.userBranches.map(
-            (assignment) => ({
-                userId:
-                    assignment.userId,
+    if (payload.userBranches.length > 0) {
 
-                branchId:
-                    assignment.branchId,
+        await tx.userBranch.createMany({
+            data: payload.userBranches.map(
+                (assignment) => ({
+                    userId:
+                        assignment.userId,
 
-                assignedAt:
-                    new Date(
-                        assignment.assignedAt
-                    ),
-            })
-        ),
-    });
+                    branchId:
+                        assignment.branchId,
+
+                    assignedAt:
+                        new Date(
+                            assignment.assignedAt
+                        ),
+                })
+            ),
+        });
+    }
 }
 
-/* =========================
+/* ==========================================
    REMOVE USER ACCESS
-========================= */
+========================================== */
 
 export async function applyUserAccessDelete(
     tx: Prisma.TransactionClient,
@@ -218,9 +374,9 @@ export async function applyUserAccessDelete(
         branchId,
     } = payload;
 
-    /* =========================
+    /* ======================================
        REMOVE BRANCH ASSIGNMENT
-    ========================= */
+    ====================================== */
 
     await tx.userBranch.deleteMany({
         where: {
@@ -229,9 +385,9 @@ export async function applyUserAccessDelete(
         },
     });
 
-    /* =========================
+    /* ======================================
        REMOVE USER ROLES
-    ========================= */
+    ====================================== */
 
     await tx.userRole.deleteMany({
         where: {
@@ -239,9 +395,9 @@ export async function applyUserAccessDelete(
         },
     });
 
-    /* =========================
+    /* ======================================
        DEACTIVATE USER
-    ========================= */
+    ====================================== */
 
     await tx.user.updateMany({
         where: {
@@ -252,4 +408,14 @@ export async function applyUserAccessDelete(
             isActive: false,
         },
     });
+
+    /* ======================================
+       RELEASE REVOKED LOGIN IDENTITY
+    ====================================== */
+
+    await archiveRevokedUser(
+        tx,
+
+        userId
+    );
 }

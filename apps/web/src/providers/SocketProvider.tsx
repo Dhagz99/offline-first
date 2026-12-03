@@ -84,31 +84,48 @@ export default function SocketProvider({
            DISCONNECTED
         ====================================== */
 
-        const handleDisconnect = (
-            reason: string
-        ) => {
+        const handleDisconnect = (reason: string) => {
             setIsConnected(false);
 
-            console.warn(
-                "[SOCKET] Disconnected:",
-                reason
-            );
+            console.info("[SOCKET] Disconnected", {
+                reason,
+                reconnecting: client.active,
+            });
         };
 
         /* ======================================
            CONNECTION ERROR
         ====================================== */
 
-        const handleConnectError = (
-            error: Error
-        ) => {
-            setIsConnected(false);
+   const handleConnectError = (error: Error) => {
+    setIsConnected(false);
 
-            console.error(
-                "[SOCKET] Connection failed:",
-                error.message
-            );
-        };
+    console.warn(
+        "[SOCKET] Connection failed",
+        {
+            message: error.message,
+            reconnecting: client.active,
+        }
+    );
+};
+
+        /* ======================================
+        RECONNECT
+        ====================================== */
+
+const handleReconnectAttempt = (attempt: number) => {
+    console.info(
+        "[SOCKET] Reconnection attempt:",
+        attempt
+    );
+};
+
+const handleReconnect = (attempt: number) => {
+    console.info(
+        "[SOCKET] Reconnected after attempts:",
+        attempt
+    );
+};
 
         /* ======================================
            REGISTER LISTENERS
@@ -130,12 +147,24 @@ export default function SocketProvider({
            ESTABLISH CONNECTION
         ====================================== */
 
+        client.io.on(
+            "reconnect_attempt",
+            handleReconnectAttempt
+        );
+
+        client.io.on(
+            "reconnect",
+            handleReconnect
+        );
+
+
         client.connect();
 
         /* ======================================
            CLEANUP
         ====================================== */
 
+       
         return () => {
             client.off("connect", handleConnect);
 
@@ -147,6 +176,15 @@ export default function SocketProvider({
             client.off(
                 "connect_error",
                 handleConnectError
+            );
+            client.io.off(
+                "reconnect_attempt",
+                handleReconnectAttempt
+            );
+
+            client.io.off(
+                "reconnect",
+                handleReconnect
             );
 
             client.disconnect();

@@ -444,27 +444,79 @@ export async function applySyncBatchRepo(
             }
         );
 
-    } catch (error) {
+  } catch (error) {
 
-        if (error instanceof SyncApplyError) {
-            throw error;
-        }
+    if (error instanceof SyncApplyError) {
+        throw error;
+    }
 
-        if (
-            typeof error === "object" &&
-            error !== null &&
-            "code" in error &&
-            error.code === "P2002"
-        ) {
-            throw new SyncApplyError(
-                "DATABASE_CONFLICT",
-                "Synchronization encountered a unique record conflict"
-            );
-        }
+    /* =========================
+       UNIQUE CONSTRAINT CONFLICT
+    ========================= */
 
+    if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "P2002"
+    ) {
+
+      console.error("[SYNC] Unique constraint violation");
+
+console.dir(
+    {
+        branchId,
+        branchCode,
+        expectedVersion,
+
+        code: error.code,
+
+        meta:
+            "meta" in error
+                ? error.meta
+                : undefined,
+
+        clientVersion:
+            "clientVersion" in error
+                ? error.clientVersion
+                : undefined,
+    },
+    {
+        depth: null,
+        colors: true,
+    }
+);
         throw new SyncApplyError(
-            "APPLY_FAILED",
-            "Unable to apply synchronization batch. Transaction rolled back."
+            "DATABASE_CONFLICT",
+            "Synchronization encountered a unique record conflict"
         );
     }
+
+    /* =========================
+       UNEXPECTED DATABASE ERROR
+    ========================= */
+
+    console.error("[SYNC] Batch application failed", {
+        branchId,
+        branchCode,
+        expectedVersion,
+
+        errorName:
+            error instanceof Error
+                ? error.name
+                : "UnknownError",
+
+        code:
+            typeof error === "object" &&
+            error !== null &&
+            "code" in error
+                ? error.code
+                : undefined,
+    });
+
+    throw new SyncApplyError(
+        "APPLY_FAILED",
+        "Unable to apply synchronization batch. Transaction rolled back."
+    );
+}
 }

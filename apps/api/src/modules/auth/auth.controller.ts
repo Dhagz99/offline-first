@@ -46,6 +46,7 @@ export async function loginController(
             loginSchema.safeParse(req.body);
 
         if (!parsed.success) {
+
             throw new AppError(
                 "Validation failed",
                 400,
@@ -61,11 +62,11 @@ export async function loginController(
             "no-store"
         );
 
-            res.cookie(
-                authConfig.accessTokenCookie,
-                token,
-                authConfig.accessTokenOptions
-            );
+        res.cookie(
+            authConfig.accessTokenCookie,
+            token,
+            authConfig.accessTokenOptions
+        );
 
         return sendSuccess(
             res,
@@ -94,6 +95,7 @@ export async function me(
     try {
 
         if (!req.user) {
+
             throw new AppError(
                 "Unauthorized",
                 401,
@@ -122,22 +124,89 @@ export async function me(
 ========================= */
 
 export async function logout(
-    _req: Request,
+    req: Request,
     res: Response,
     next: NextFunction
 ) {
 
     try {
 
-       res.clearCookie(
-    authConfig.accessTokenCookie,
-    {
-        httpOnly: true,
-        secure: env.NODE_ENV === "production",
-        sameSite: "lax",
-        path: "/",
-    }
-);
+        /* =========================
+           READ CURRENT SESSION TOKEN
+        ========================= */
+
+        const token =
+            req.cookies?.[
+                authConfig.accessTokenCookie
+            ];
+
+        /* =========================
+           REVOKE DATABASE SESSION
+        ========================= */
+
+        if (
+            typeof token === "string" &&
+            token.length > 0
+        ) {
+
+            try {
+
+                await service.logoutUser(token);
+
+            } catch (error) {
+
+                /*
+                 * Invalid or expired tokens cannot
+                 * authenticate. Allow cookie cleanup.
+                 *
+                 * Unexpected errors must propagate.
+                 */
+
+                if (
+                    !(
+                        error instanceof AppError &&
+                        error.statusCode === 401 &&
+                        (
+                            error.code === ErrorCodes.INVALID_SESSION ||
+                            error.code === ErrorCodes.SESSION_EXPIRED ||
+                            error.code === ErrorCodes.SESSION_REVOKED ||
+                            error.code === ErrorCodes.INVALID_CREDENTIALS ||
+                            error.code === ErrorCodes.UNAUTHORIZED
+                        )
+                    )
+                ) {
+
+                    throw error;
+                }
+            }
+        }
+
+        /* =========================
+           PREVENT RESPONSE CACHING
+        ========================= */
+
+        res.setHeader(
+            "Cache-Control",
+            "no-store"
+        );
+
+        /* =========================
+           CLEAR AUTHENTICATION COOKIE
+        ========================= */
+
+        res.clearCookie(
+            authConfig.accessTokenCookie,
+            {
+                httpOnly: true,
+                secure: env.NODE_ENV === "production",
+                sameSite: "lax",
+                path: "/",
+            }
+        );
+
+        /* =========================
+           RETURN SUCCESS
+        ========================= */
 
         return sendSuccess(
             res,

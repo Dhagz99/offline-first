@@ -21,55 +21,76 @@ import type { AppSocket } from "./socket.types";
 
 export async function authenticateSocket(
     socket: AppSocket,
+
     next: (err?: ExtendedError) => void
 ): Promise<void> {
+
     try {
+
         const cookieHeader =
             socket.handshake.headers.cookie;
 
         if (!cookieHeader) {
-            return next(new Error("Unauthorized"));
+
+            return next(
+                new Error("Unauthorized")
+            );
         }
 
-        const cookies = parseCookie(cookieHeader);
+        const cookies =
+            parseCookie(cookieHeader);
 
         const token =
             cookies[authConfig.accessTokenCookie];
 
         if (!token) {
-            return next(new Error("Unauthorized"));
+
+            return next(
+                new Error("Unauthorized")
+            );
         }
 
-        /* ======================================
+        /* ==================================
            VERIFY INSTALLATION TOKEN
-        ====================================== */
+        ================================== */
 
-        const payload = verifyToken(token);
+        const payload =
+            verifyToken(token);
 
-        /* ======================================
-           VALIDATE LOCAL ACCOUNT
-        ====================================== */
+        /* ==================================
+           VALIDATE SESSION AND LOCAL ACCOUNT
+        ================================== */
 
-        const user = await getAuthenticatedUser(
-            payload.id
-        );
+        const user =
+            await getAuthenticatedUser(
+                payload.id,
+                payload.jti
+            );
 
-        /* ======================================
+        /* ==================================
            STORE AUTHENTICATED SOCKET DATA
-        ====================================== */
+        ================================== */
 
         socket.data.user = user;
 
         socket.data.session = {
+
             jti: payload.jti,
-            expiresAt: payload.exp * 1000,
+
+            expiresAt:
+                payload.exp * 1000,
+
             mode: payload.mode,
+
             branchId: payload.branchId,
         };
 
         return next();
 
     } catch {
-        return next(new Error("Unauthorized"));
+
+        return next(
+            new Error("Unauthorized")
+        );
     }
 }

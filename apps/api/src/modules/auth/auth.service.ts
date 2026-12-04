@@ -17,6 +17,8 @@ import {
 
 import {
     createAuthSession,
+    revokeAuthSession,
+    validateAuthSession,
 } from "./internal/session.service";
 
 import {
@@ -32,13 +34,31 @@ import {
 ========================================== */
 
 export async function getAuthenticatedUser(
-    userId: string
+    userId: string,
+    sessionId: string
 ) {
+
+    /* ======================================
+       VALIDATE LOCAL AUTHENTICATION SESSION
+    ====================================== */
+
+    await validateAuthSession(
+        sessionId,
+        userId
+    );
+
+    /* ======================================
+       RETRIEVE CURRENT LOCAL USER
+    ====================================== */
 
     const user =
         await authRepository.findByIdWithRoles(
             userId
         );
+
+    /* ======================================
+       VALIDATE ACCOUNT AND BRANCH ACCESS
+    ====================================== */
 
     if (!user || !canAuthenticateUser(user)) {
 
@@ -165,3 +185,27 @@ export async function loginUser(
         user: authenticatedUser,
     };
 }
+
+
+/* ==========================================
+   LOGOUT USER
+========================================== */
+
+/* ==========================================
+   LOGOUT USER
+========================================== */
+
+export async function logoutUser(
+    token: string
+): Promise<void> {
+
+    const payload = verifyToken(token);
+
+    await revokeAuthSession(
+        payload.jti,
+        payload.id,
+        "LOGOUT"
+    );
+}
+
+

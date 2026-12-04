@@ -12,6 +12,10 @@ import {
     SyncApplyError,
 } from "../sync-apply.types";
 
+import {
+    revokeAllUserSessions,
+} from "@/modules/auth/internal/session.service";
+
 /* ==========================================
    REVOKED USER CONFIGURATION
 ========================================== */
@@ -35,7 +39,7 @@ async function archiveRevokedUser(
     userId: string
 ): Promise<void> {
 
-    await tx.user.updateMany({
+    const result = await tx.user.updateMany({
         where: {
             id: userId,
 
@@ -59,6 +63,19 @@ async function archiveRevokedUser(
             isActive: false,
         },
     });
+
+    /* ======================================
+       REVOKE LEGACY AUTHENTICATION SESSIONS
+    ====================================== */
+
+    if (result.count > 0) {
+
+        await revokeAllUserSessions(
+            userId,
+            "BRANCH_ACCESS_REVOKED",
+            tx
+        );
+    }
 }
 
 /* ==========================================
@@ -151,6 +168,126 @@ async function resolveUserIdentityConflicts(
 }
 
 /* ==========================================
+   REVOKE SESSIONS ON USER ACCESS CHANGES
+========================================== */
+
+async function revokeSessionsOnAccessChange(
+    tx: Prisma.TransactionClient,
+
+    payload: UserAccessPayload
+): Promise<void> {
+
+    const incomingUser = payload.user;
+
+    const existingUser =
+        await tx.user.findUnique({
+            where: {
+                id: incomingUser.id,
+            },
+
+            select: {
+                id: true,
+                isActive: true,
+                password: true,
+
+                branches: {
+                    select: {
+                        branchId: true,
+                    },
+                },
+            },
+        });
+
+    /* ======================================
+       NEW USER HAS NO EXISTING SESSIONS
+    ====================================== */
+
+    if (!existingUser) {
+
+        return;
+    }
+
+    /* ======================================
+       DETECT BRANCH ACCESS REMOVAL
+    ====================================== */
+
+    const incomingBranchIds = new Set(
+        payload.userBranches.map(
+            (assignment) => assignment.branchId
+        )
+    );
+
+    const branchAccessRemoved =
+        existingUser.branches.some(
+            (assignment) =>
+                !incomingBranchIds.has(
+                    assignment.branchId
+                )
+        );
+
+    if (
+        branchAccessRemoved ||
+        incomingBranchIds.size === 0
+    ) {
+
+        await revokeAllUserSessions(
+            existingUser.id,
+            "BRANCH_ACCESS_REVOKED",
+            tx
+        );
+
+        return;
+    }
+
+    /* ======================================
+       ACCOUNT DEACTIVATION
+    ====================================== */
+
+    if (!incomingUser.isActive) {
+
+        await revokeAllUserSessions(
+            existingUser.id,
+            "ADMIN_REVOKED",
+            tx
+        );
+
+        return;
+    }
+
+    /* ======================================
+       PREVENT OLD SESSION RESTORATION
+       DURING ACCOUNT REACTIVATION
+    ====================================== */
+
+    if (!existingUser.isActive) {
+
+        await revokeAllUserSessions(
+            existingUser.id,
+            "ADMIN_REVOKED",
+            tx
+        );
+
+        return;
+    }
+
+    /* ======================================
+       DETECT PASSWORD CHANGE
+    ====================================== */
+
+    if (
+        existingUser.password !==
+        incomingUser.password
+    ) {
+
+        await revokeAllUserSessions(
+            existingUser.id,
+            "PASSWORD_CHANGED",
+            tx
+        );
+    }
+}
+
+/* ==========================================
    UPSERT USER ACCESS
 ========================================== */
 
@@ -168,6 +305,17 @@ export async function applyUserAccessUpsert(
         tx,
 
         payload.user
+    );
+
+    /* ======================================
+       REVOKE AFFECTED USER SESSIONS
+       BEFORE UPDATING LOCAL USER DATA
+    ====================================== */
+
+    await revokeSessionsOnAccessChange(
+        tx,
+
+        payload
     );
 
     /* ======================================
@@ -373,6 +521,16 @@ export async function applyUserAccessDelete(
         userId,
         branchId,
     } = payload;
+
+    /* ======================================
+       PERMANENTLY REVOKE LOCAL SESSIONS
+    ====================================== */
+
+    await revokeAllUserSessions(
+        userId,
+        "BRANCH_ACCESS_REVOKED",
+        tx
+    );
 
     /* ======================================
        REMOVE BRANCH ASSIGNMENT

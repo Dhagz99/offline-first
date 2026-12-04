@@ -15,6 +15,7 @@ import {
 import {
     revokeAllUserSessions,
 } from "@/modules/auth/internal/session.service";
+import { lockUserForAuthentication } from "@/modules/auth/auth.repository";
 
 /* ==========================================
    REVOKED USER CONFIGURATION
@@ -297,6 +298,16 @@ export async function applyUserAccessUpsert(
     payload: UserAccessPayload
 ) {
 
+
+      /* ======================================
+       LOCK LOCAL USER RECORD
+    ====================================== */
+
+    await lockUserForAuthentication(
+        tx,
+        payload.user.id
+    );
+
     /* ======================================
        RESOLVE USER IDENTITY CONFLICTS
     ====================================== */
@@ -511,6 +522,10 @@ export async function applyUserAccessUpsert(
    REMOVE USER ACCESS
 ========================================== */
 
+/* ==========================================
+   REMOVE USER ACCESS
+========================================== */
+
 export async function applyUserAccessDelete(
     tx: Prisma.TransactionClient,
 
@@ -521,6 +536,15 @@ export async function applyUserAccessDelete(
         userId,
         branchId,
     } = payload;
+
+    /* ======================================
+       LOCK LOCAL USER RECORD
+    ====================================== */
+
+    await lockUserForAuthentication(
+        tx,
+        userId
+    );
 
     /* ======================================
        PERMANENTLY REVOKE LOCAL SESSIONS
@@ -573,7 +597,6 @@ export async function applyUserAccessDelete(
 
     await archiveRevokedUser(
         tx,
-
         userId
     );
 }

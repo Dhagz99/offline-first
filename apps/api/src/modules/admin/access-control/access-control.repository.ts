@@ -4,6 +4,7 @@ import { AppError } from "@/errors/app-error";
 import { ErrorCodes } from "@/errors/error-codes";
 import { withChangeLogTransaction } from "@/modules/sync/change-log/change-log.service";
 import { getUserBranchIds, publishRoleAccessChanges, publishUserAccessChanges, publishUserDeletion } from "@/modules/sync/change-log/user-access-sync.service";
+import { revokeAllUserSessions } from "@/modules/auth/internal/session.service";
 
 export const userSelect = {
     id: true,
@@ -420,6 +421,50 @@ export async function updateUser(
         async (tx) => {
 
             /* =====================
+               LOCK USER RECORD
+            ===================== */
+
+            await tx.$queryRaw`
+                SELECT user_id
+                FROM users
+                WHERE user_id = ${userId}::uuid
+                FOR UPDATE
+            `;
+
+            /* =====================
+               CURRENT USER STATE
+            ===================== */
+
+            const existingUser =
+                await tx.user.findUniqueOrThrow({
+                    where: {
+                        id: userId,
+                    },
+
+                    select: {
+                        id: true,
+                        password: true,
+                        isActive: true,
+                    },
+                });
+
+            /* =====================
+               DETECT SECURITY CHANGES
+            ===================== */
+
+            const passwordChanged =
+                data.password !== undefined &&
+                data.password !== existingUser.password;
+
+            const accountDeactivated =
+                existingUser.isActive &&
+                data.isActive === false;
+
+            const accountReactivated =
+                !existingUser.isActive &&
+                data.isActive === true;
+
+            /* =====================
                PREVIOUS BRANCHES
             ===================== */
 
@@ -480,6 +525,30 @@ export async function updateUser(
                     }),
                 },
             });
+
+            /* =====================
+               REVOKE CENTRAL SESSIONS
+            ===================== */
+
+            if (
+                accountDeactivated ||
+                accountReactivated
+            ) {
+
+                await revokeAllUserSessions(
+                    userId,
+                    "ADMIN_REVOKED",
+                    tx
+                );
+
+            } else if (passwordChanged) {
+
+                await revokeAllUserSessions(
+                    userId,
+                    "PASSWORD_CHANGED",
+                    tx
+                );
+            }
 
             /* =====================
                UPDATE ROLES

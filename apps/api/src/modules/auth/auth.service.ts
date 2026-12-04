@@ -1,3 +1,4 @@
+import { prisma } from "@/lib/database/prisma";
 
 import * as authRepository from "./auth.repository";
 
@@ -35,6 +36,7 @@ import {
 
 export async function getAuthenticatedUser(
     userId: string,
+
     sessionId: string
 ) {
 
@@ -89,12 +91,15 @@ export async function loginUser(
        FIND LOCAL USER
     ====================================== */
 
-    const user =
+    const initialUser =
         await authRepository.findByUsernameWithRoles(
             username
         );
 
-    if (!user || !user.isActive) {
+    if (
+        !initialUser ||
+        !initialUser.isActive
+    ) {
 
         throw new AppError(
             "Invalid username or password",
@@ -104,13 +109,13 @@ export async function loginUser(
     }
 
     /* ======================================
-       VERIFY PASSWORD
+       VERIFY PASSWORD OUTSIDE TRANSACTION
     ====================================== */
 
     const isPasswordValid =
         await verifyPassword(
             password,
-            user.password
+            initialUser.password
         );
 
     if (!isPasswordValid) {
@@ -122,74 +127,165 @@ export async function loginUser(
         );
     }
 
-    /* ======================================
-       VALIDATE ACCOUNT AND BRANCH ACCESS
-    ====================================== */
-
-    if (!canAuthenticateUser(user)) {
-
-        throw new AppError(
-            "Authentication failed",
-            401,
-            ErrorCodes.INVALID_CREDENTIALS
-        );
-    }
 
     /* ======================================
-       MAP AUTHENTICATED USER
+       TRANSACTIONAL AUTHENTICATION
     ====================================== */
 
-    const authenticatedUser =
-        mapAuthenticatedUser(user);
+    return prisma.$transaction(
 
-    /* ======================================
-       GENERATE INSTALLATION-SPECIFIC JWT
-    ====================================== */
+        async (tx) => {
 
-    const token =
-        generateAccessToken({
-            id: user.id,
-        });
+            /* ==============================
+               LOCK LOCAL USER RECORD
+            ============================== */
 
-    /* ======================================
-       EXTRACT VERIFIED TOKEN PAYLOAD
-    ====================================== */
+            const userLocked =
+                await authRepository
+                    .lockUserForAuthentication(
+                        tx,
+                        initialUser.id
+                    );
 
-    const tokenPayload =
-        verifyToken(token);
+            if (!userLocked) {
 
-    /* ======================================
-       CREATE LOCAL AUTHENTICATION SESSION
-    ====================================== */
+                throw new AppError(
+                    "Invalid username or password",
+                    401,
+                    ErrorCodes.INVALID_CREDENTIALS
+                );
+            }
 
-    await createAuthSession({
-        sessionId:
-            tokenPayload.jti,
+            /* ==============================
+               RETRIEVE LATEST USER STATE
+            ============================== */
 
-        userId:
-            tokenPayload.id,
+            const currentUser =
+                await authRepository
+                    .findByIdWithRoles(
+                        initialUser.id,
+                        tx
+                    );
 
-        expiresAt:
-            new Date(
-                tokenPayload.exp * 1000
-            ),
-    });
+            /* ==============================
+               VALIDATE CURRENT ACCOUNT
+            ============================== */
 
-    /* ======================================
-       RETURN AUTHENTICATION RESULT
-    ====================================== */
+            if (
+                !currentUser ||
+                !currentUser.isActive
+            ) {
 
-    return {
-        token,
+                throw new AppError(
+                    "Authentication failed",
+                    401,
+                    ErrorCodes.INVALID_CREDENTIALS
+                );
+            }
 
-        user: authenticatedUser,
-    };
+            /* ==============================
+               DETECT CONCURRENT CHANGES
+            ============================== */
+
+            const credentialsChanged =
+                currentUser.username !==
+                    initialUser.username ||
+
+                currentUser.password !==
+                    initialUser.password;
+
+            if (credentialsChanged) {
+
+                throw new AppError(
+                    "Invalid username or password",
+                    401,
+                    ErrorCodes.INVALID_CREDENTIALS
+                );
+            }
+
+            /* ==============================
+               VALIDATE LATEST BRANCH ACCESS
+            ============================== */
+
+            if (
+                !canAuthenticateUser(
+                    currentUser
+                )
+            ) {
+
+                throw new AppError(
+                    "Authentication failed",
+                    401,
+                    ErrorCodes.INVALID_CREDENTIALS
+                );
+            }
+
+            /* ==============================
+               MAP AUTHENTICATED USER
+            ============================== */
+
+            const authenticatedUser =
+                mapAuthenticatedUser(
+                    currentUser
+                );
+
+            /* ==============================
+               GENERATE INSTALLATION JWT
+            ============================== */
+
+            const token =
+                generateAccessToken({
+                    id: currentUser.id,
+                });
+
+            /* ==============================
+               VERIFY GENERATED TOKEN
+            ============================== */
+
+            const tokenPayload =
+                verifyToken(token);
+
+            /* ==============================
+               CREATE LOCAL SESSION
+            ============================== */
+
+            await createAuthSession(
+                {
+                    sessionId:
+                        tokenPayload.jti,
+
+                    userId:
+                        tokenPayload.id,
+
+                    expiresAt:
+                        new Date(
+                            tokenPayload.exp * 1000
+                        ),
+                },
+
+                tx
+            );
+
+            /* ==============================
+               RETURN AUTHENTICATION RESULT
+            ============================== */
+
+            return {
+                token,
+
+                user: authenticatedUser,
+            };
+        },
+
+        {
+            isolationLevel: "ReadCommitted",
+
+            maxWait: 10_000,
+
+            timeout: 15_000,
+        }
+    );
 }
-
-
-/* ==========================================
-   LOGOUT USER
-========================================== */
 
 /* ==========================================
    LOGOUT USER
@@ -199,7 +295,33 @@ export async function logoutUser(
     token: string
 ): Promise<void> {
 
-    const payload = verifyToken(token);
+    let payload:
+        ReturnType<typeof verifyToken>;
+
+    /* ======================================
+       VERIFY AUTHENTICATION TOKEN
+    ====================================== */
+
+    try {
+
+        payload = verifyToken(token);
+
+    } catch {
+
+        /*
+         * Invalid or expired authentication
+         * tokens cannot authenticate.
+         *
+         * Allow the controller to clear
+         * the authentication cookie.
+         */
+
+        return;
+    }
+
+    /* ======================================
+       PERMANENTLY REVOKE CURRENT SESSION
+    ====================================== */
 
     await revokeAuthSession(
         payload.jti,
@@ -207,5 +329,3 @@ export async function logoutUser(
         "LOGOUT"
     );
 }
-
-

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/database/prisma";
+import { Prisma } from "../../../generated/prisma/client";
 
 const authUserSelect = {
     id: true,
@@ -46,14 +47,43 @@ const authUserSelect = {
     },
 } as const;
 
-export async function findByIdWithRoles(userId: string) {
-    return prisma.user.findUnique({
+export async function findByIdWithRoles(
+    userId: string,
+
+    db: Prisma.TransactionClient = prisma
+) {
+
+    return db.user.findUnique({
         where: {
             id: userId,
         },
+
         select: authUserSelect,
     });
 }
+
+/* ==========================================
+   LOCK USER FOR AUTHENTICATION
+========================================== */
+
+export async function lockUserForAuthentication(
+    tx: Prisma.TransactionClient,
+
+    userId: string
+): Promise<boolean> {
+
+    const rows = await tx.$queryRaw<
+        { user_id: string }[]
+    >`
+        SELECT user_id
+        FROM users
+        WHERE user_id = ${userId}::uuid
+        FOR UPDATE
+    `;
+
+    return rows.length > 0;
+}
+
 
 export async function findByUsernameWithRoles(username: string) {
     return prisma.user.findUnique({

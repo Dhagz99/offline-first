@@ -52,15 +52,7 @@ export const updateUserService = async (
     return res.data;
 };
 
-export const deleteUserService = async (
-    userId: string,
-): Promise<ApiResponse<null>> => {
-    const res = await api.delete<ApiResponse<null>>(
-        `/admin/access-control/users/${userId}`
-    );
 
-    return res.data;
-};
 
 // ROLES
 export const getRolesService = async (): Promise<

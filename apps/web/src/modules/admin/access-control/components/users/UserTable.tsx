@@ -33,7 +33,6 @@ export function UserTable({
   onLimitChange,
   onCreate,
   onEdit,
-  onDelete,
   pagination,
   onPageChange,
 }: UserTableProps) {
@@ -225,7 +224,7 @@ export function UserTable({
         }
 
         onEdit={onEdit}
-        onDelete={onDelete}
+     
 
         pagination={pagination}
         onPageChange={onPageChange}

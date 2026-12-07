@@ -130,15 +130,6 @@ export async function updateUser(
     return mapUser(updatedUser);
 }
 
-export const deleteUserService = async (userId: string) => {
-    const user = await accessControlRepository.findUserById(userId);
-
-    if (!user) {
-        throw new AppError("User not found", 404, ErrorCodes.USER_NOT_FOUND);
-    }
-
-    await accessControlRepository.deleteUser(userId);
-};
 
 /* =====================
    ROLES

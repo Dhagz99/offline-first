@@ -19,7 +19,6 @@ import {
     useUpdateUser,
     useCreateRole,
     useUpdateRole,
-    useDeleteUser,
 } from "../hooks/useAccessControl";
 import { CreateRoleSchema, CreateUserSchema, Role, UpdateRoleSchema, UpdateUserSchema, User } from "@repo/shared";
 import { useDebounce } from "@/hooks/useDebounce";
@@ -35,8 +34,6 @@ export default function AccessControlView() {
 
     const { mutateAsync: createUser, isPending: pendingCreateUser } = useCreateUser();
     const { mutateAsync: updateUser, isPending: pendingUpdateUser } = useUpdateUser();
-    const { mutateAsync: deleteUser, } = useDeleteUser();
-
     const { mutateAsync: createRole, isPending: pendingCreateRole } = useCreateRole();
     const { mutateAsync: updateRole, isPending: pendingUpdateRole } = useUpdateRole();
 
@@ -208,34 +205,7 @@ export default function AccessControlView() {
         }
     }
 
-    async function handleDeleteUser(user: User) {
-        const confirmed = await SweetAlert.confirmationAlert2(
-            "Delete User?",
-            `This will permanently delete user ID ${user.id}. This cannot be undone.`
-        );
-
-        if (!confirmed) return;
-
-        try {
-            const response = await deleteUser(user.id);
-
-            userModal.close();
-            setSelectedUser(null);
-
-            SweetAlert.successAlert(
-                "Success",
-                response.message
-            );
-        } catch (error) {
-            SweetAlert.errorAlert(
-                "Failed",
-                getApiErrorMessage(
-                    error,
-                    "Failed to delete user."
-                )
-            );
-        }
-    }
+  
 
     function handleCreateUserClick() {
         setSelectedUser(null);
@@ -289,8 +259,7 @@ export default function AccessControlView() {
 
                         onCreateUser={() => { }}
                         onEditUser={() => { }}
-                        onDeleteUser={() => { }}
-
+                       
                         onCreateRole={() => { }}
                         onEditRole={() => { }}
 
@@ -314,7 +283,6 @@ export default function AccessControlView() {
 
                     onCreateUser={handleCreateUserClick}
                     onEditUser={handleEditUserClick}
-                    onDeleteUser={handleDeleteUser}
 
                     onCreateRole={handleCreateRoleClick}
                     onEditRole={handleEditRoleClick}

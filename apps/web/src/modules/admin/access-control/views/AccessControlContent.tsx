@@ -62,7 +62,6 @@ export function AccessControlContent({
 
   onCreateUser,
   onEditUser,
-  onDeleteUser,
 
   onCreateRole,
   onEditRole,
@@ -344,7 +343,7 @@ export function AccessControlContent({
               onLimitChange={onUserLimitChange}
               onCreate={onCreateUser}
               onEdit={onEditUser}
-              onDelete={onDeleteUser}
+            
               pagination={userPagination}
               onPageChange={onUserPageChange}
             />

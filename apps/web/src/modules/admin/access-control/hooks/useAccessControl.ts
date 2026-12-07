@@ -9,7 +9,6 @@ import {
     updateRoleService,
     updateRolePermissionsService,
     updateUserService,
-    deleteUserService,
 } from "../service/access-control.service";
 import { ApiResponse, Permission, Role, UpdateRolePermissionsSchema, UpdateUserSchema, User } from "@repo/shared";
 import { UserQueryParams } from "@repo/shared";
@@ -67,20 +66,6 @@ export function useUpdateUser() {
     });
 }
 
-export function useDeleteUser() {
-    const queryClient = useQueryClient();
-
-    return useMutation({
-        mutationFn: (userId: string) =>
-            deleteUserService(userId),
-
-        onSuccess: () => {
-            queryClient.invalidateQueries({
-                queryKey: ["access-control", "users"],
-            });
-        },
-    });
-}
 
 
 // Roles

@@ -115,22 +115,6 @@ export async function updateUserController(
     }
 }
 
-export const deleteUserController = async (
-    req: Request,
-    res: Response
-) => {
-     const userId = z.uuid("Invalid user ID").parse(
-            req.params.userId
-        );
-
-    await accessControlService.deleteUserService(userId);
-
-    return sendSuccess(
-        res,
-        null,
-        { message: "User deleted successfully" }
-    );
-};
 
 
 

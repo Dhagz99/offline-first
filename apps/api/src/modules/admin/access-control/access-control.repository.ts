@@ -625,40 +625,6 @@ export async function updateUser(
     );
 }
 
-export async function deleteUser(
-    userId: string
-) {
-
-    return withChangeLogTransaction(
-        async (tx) => {
-
-            const branchIds =
-                await getUserBranchIds(
-                    tx,
-                    userId
-                );
-
-            const deletedUser =
-                await tx.user.delete({
-                    where: {
-                        id: userId,
-                    },
-
-                    select: {
-                        id: true,
-                    },
-                });
-
-            await publishUserDeletion(
-                tx,
-                userId,
-                branchIds
-            );
-
-            return deletedUser;
-        }
-    );
-}
 
 export async function createRole(data: {
     name: string;

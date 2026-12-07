@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/database/prisma";
-import { Prisma } from "../../../generated/prisma/client";
+import type { Prisma } from "../../../generated/prisma/client";
 
 const authUserSelect = {
     id: true,

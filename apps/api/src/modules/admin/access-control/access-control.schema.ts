@@ -34,10 +34,6 @@ export const updateUserRequestSchema = z.object({
     body: updateUserSchema,
 });
 
-export const deleteUserRequestSchema = z.object({
-    params: userIdParamsSchema,
-});
-
 /* =====================
    ROLE REQUEST SCHEMAS
 ===================== */
@@ -71,9 +67,6 @@ export type CreateUserRequestSchema =
 
 export type UpdateUserRequestSchema =
     z.infer<typeof updateUserRequestSchema>;
-
-export type DeleteUserRequestSchema =
-    z.infer<typeof deleteUserRequestSchema>;
 
 export type CreateRoleRequestSchema =
     z.infer<typeof createRoleRequestSchema>;

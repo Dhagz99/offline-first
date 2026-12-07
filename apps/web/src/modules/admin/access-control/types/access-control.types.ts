@@ -28,7 +28,6 @@ export type AccessControlContentProps = {
 
     onCreateUser: () => void;
     onEditUser: (user: User) => void;
-    onDeleteUser: (user: User) => void;
 
     onCreateRole: () => void;
     onEditRole: (role: Role) => void;
@@ -52,7 +51,7 @@ export type UserTableProps = {
 
     onCreate: () => void;
     onEdit: (user: User) => void;
-    onDelete: (user: User) => void;
+
 
     pagination?: PaginationMeta;
     onPageChange: (page: number) => void;

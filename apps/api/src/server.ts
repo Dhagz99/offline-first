@@ -13,6 +13,10 @@ import {
     branchSyncWorker,
 } from "./modules/sync/worker/sync.worker";
 
+import {
+    sessionCleanupWorker,
+} from "./modules/auth/workers/session-cleanup.worker";
+
 dotenv.config();
 
 const PORT = Number(process.env.PORT) || 5000;
@@ -30,11 +34,14 @@ export const io = initializeSocket(server);
 ========================= */
 
 server.listen(PORT, "0.0.0.0", () => {
+
     logger.info(
         `Server running on port ${PORT}`
     );
 
     branchSyncWorker.start();
+
+    sessionCleanupWorker.start();
 });
 
 /* =========================
@@ -72,11 +79,14 @@ async function shutdown(
     try {
 
         /* =========================
-           STOP BACKGROUND WORKER
+           STOP BACKGROUND WORKERS
         ========================= */
 
         const workerStopped =
             branchSyncWorker.stop();
+
+        const cleanupWorkerStopped =
+            sessionCleanupWorker.stop();
 
         /* =========================
            CLOSE SOCKET.IO AND HTTP
@@ -102,6 +112,7 @@ async function shutdown(
 
         await Promise.all([
             workerStopped,
+            cleanupWorkerStopped,
             serverClosed,
         ]);
 

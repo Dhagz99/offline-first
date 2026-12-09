@@ -3,7 +3,7 @@ import { Prisma } from "../../../../generated/prisma/client";
 import { AppError } from "@/errors/app-error";
 import { ErrorCodes } from "@/errors/error-codes";
 import { withChangeLogTransaction } from "@/modules/sync/change-log/change-log.service";
-import { getUserBranchIds, publishRoleAccessChanges, publishUserAccessChanges, publishUserDeletion } from "@/modules/sync/change-log/user-access-sync.service";
+import { getUserBranchIds, publishRoleAccessChanges, publishUserAccessChanges } from "@/modules/sync/change-log/user-access-sync.service";
 import { revokeAllUserSessions } from "@/modules/auth/internal/session.service";
 
 export const userSelect = {

@@ -2,7 +2,6 @@
 "use client";
 
 import {
-  useEffect,
   useMemo,
   useState,
 } from "react";
@@ -13,7 +12,6 @@ import type {
 } from "@repo/shared";
 
 import {
-  KeyRound,
   ShieldCheck,
   Check,
   Search,

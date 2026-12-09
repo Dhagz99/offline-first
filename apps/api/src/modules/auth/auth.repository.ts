@@ -190,9 +190,9 @@ export async function updateUserWithRoles(
         name?: string;
         username?: string;
         password?: string;
-        isActive?: Boolean;
+        isActive?: boolean;
         roleIds?: string[];
-    }
+}
 ) {
     return prisma.$transaction(async (tx) => {
         const user = await tx.user.update({

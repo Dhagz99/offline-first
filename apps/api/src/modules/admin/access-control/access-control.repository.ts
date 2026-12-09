@@ -752,24 +752,40 @@ export async function updateRolePermissions(
     );
 }
 
-export async function findAllRoles() {
-    return prisma.role.findMany({
+/* =====================
+   ROLE SELECT
+===================== */
+
+export const roleSelect = {
+    id: true,
+    name: true,
+    description: true,
+
+    permissions: {
         select: {
-            id: true,
-            name: true,
-            description: true,
-            permissions: {
+            permission: {
                 select: {
-                    permission: {
-                        select: {
-                            id: true,
-                            code: true,
-                            name: true,
-                        },
-                    },
+                    id: true,
+                    code: true,
+                    name: true,
                 },
             },
         },
+    },
+} satisfies Prisma.RoleSelect;
+
+export type SelectedRole = Prisma.RoleGetPayload<{
+    select: typeof roleSelect;
+}>;
+
+/* =====================
+   FIND ALL ROLES
+===================== */
+
+export async function findAllRoles(): Promise<SelectedRole[]> {
+    return prisma.role.findMany({
+        select: roleSelect,
+
         orderBy: {
             name: "asc",
         },

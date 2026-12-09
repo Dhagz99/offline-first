@@ -1,8 +1,17 @@
+import type {
+    User,
+    Role,
+    Permission,
+} from "@repo/shared";
 
-import { User } from "@repo/shared";
-import { SelectedUser } from "./access-control.repository";
-import { Role } from "@repo/shared";
-import { Permission } from "@repo/shared";
+import type {
+    SelectedUser,
+    SelectedRole,
+} from "./access-control.repository";
+
+/* =====================
+   MAP USER
+===================== */
 
 export function mapUser(user: SelectedUser): User {
     const roles: Role[] = user.roles.map(
@@ -71,17 +80,22 @@ export function mapUser(user: SelectedUser): User {
         branches,
     };
 }
-export function mapRole(role: any) {
+
+/* =====================
+   MAP ROLE
+===================== */
+
+export function mapRole(role: SelectedRole) {
     return {
         id: role.id,
         name: role.name,
         description: role.description,
 
         permissions: role.permissions.map(
-            (item: any) => ({
-                id: item.permission.id,
-                code: item.permission.code,
-                name: item.permission.name,
+            ({ permission }) => ({
+                id: permission.id,
+                code: permission.code,
+                name: permission.name,
             })
         ),
     };

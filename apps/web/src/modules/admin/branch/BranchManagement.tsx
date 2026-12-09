@@ -17,7 +17,6 @@ import {
 import type {
     Branch,
     BranchQueryParams,
-    CredentialBranch,
 } from "@repo/shared";
 
 import {

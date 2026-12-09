@@ -176,8 +176,8 @@ async function applyEvent(
 
         default: {
 
-            const exhaustive: never =
-                validated;
+               const _exhaustive: never =
+                  validated;
 
             throw new SyncApplyError(
                 "UNSUPPORTED_EVENT",

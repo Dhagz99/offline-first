@@ -16,44 +16,36 @@
     "migrate": "prisma migrate dev",
     "generate": "prisma generate",
     "type": "module",
-
     "dev:central": "dotenv -e .env.central -o -- pnpm run dev",
     "dev:branch-a": "dotenv -e .env.branch-a -o -- pnpm run dev",
     "dev:branch-b": "dotenv -e .env.branch-b -o -- pnpm run dev",
-
     "db:validate": "dotenv -e .env.central -o -- prisma validate",
     "db:generate": "dotenv -e .env.central -o -- prisma generate",
-
     "db:migrate:central": "dotenv -e .env.central -o -- prisma migrate dev",
-
     "db:deploy:central": "dotenv -e .env.central -o -- prisma migrate deploy",
     "db:deploy:branch-a": "dotenv -e .env.branch-a -o -- prisma migrate deploy",
     "db:deploy:branch-b": "dotenv -e .env.branch-b -o -- prisma migrate deploy",
-
     "db:studio:central": "dotenv -e .env.central -o -- prisma studio --port 5555",
     "db:studio:branch-a": "dotenv -e .env.branch-a -o -- prisma studio --port 5556",
     "db:studio:branch-b": "dotenv -e .env.branch-b -o -- prisma studio --port 5557",
-
     "db:seed:central": "dotenv -e .env.central -o -- prisma db seed",
     "db:admin:central": "dotenv -e .env.central -o -- tsx prisma/scripts/create-admin.ts",
-
     "provision:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/provision-branch.ts",
     "provision:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/provision-branch.ts",
-
     "pull:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/pull-branch.ts",
     "pull:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/pull-branch.ts",
-
     "sync:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/sync-branch.ts",
     "sync:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/sync-branch.ts",
-
-
     "test:business-create:central": "dotenv -e .env.central -o -- tsx prisma/scripts/test-business-record-create.ts",
     "test:business-create:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/test-business-record-create.ts",
     "test:business-create:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/test-business-record-create.ts",
     "test:business-update:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/test-business-record-update.ts",
     "test:business-update:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/test-business-record-update.ts",
     "test:business-delete:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/test-business-record-delete.ts",
-    "test:business-delete:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/test-business-record-delete.ts"
+    "test:business-delete:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/test-business-record-delete.ts",
+    "lint": "eslint src prisma",
+    "lint:fix": "eslint src prisma --fix",
+    "lint:any": "eslint src prisma --rule \"@typescript-eslint/no-explicit-any:error\""
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -78,6 +70,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@types/bcrypt": "^6.0.0",
     "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.19",
@@ -85,13 +78,17 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^26.1.2",
     "@types/pg": "^8.20.0",
+    "@typescript/native": "npm:typescript@7.0.2",
     "dotenv-cli": "^11.1.0",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.0",
     "pino-pretty": "^13.1.3",
     "prisma": "^7.9.1",
     "ts-node-dev": "^2.0.0",
     "tsup": "^8.5.1",
     "tsx": "^4.23.1",
-    "typescript": "^7.0.2",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-eslint": "^8.75.0",
     "vitest": "^4.1.10"
   }
 }

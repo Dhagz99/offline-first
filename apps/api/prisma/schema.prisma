@@ -160,6 +160,8 @@ model Branch {
   credentials BranchCredential[]
   syncHeartbeat SyncHeartbeat?
 
+  businessRecords BusinessRecord[]
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -440,4 +442,38 @@ model AuthSession {
   @@index([revokedAt])
 
   @@map("auth_sessions")
+}
+
+
+
+model BusinessRecord {
+  id String @id @default(uuid()) @db.Uuid
+
+  branchId String @map("branch_id") @db.Uuid
+
+  referenceNumber String @map("reference_number") @db.VarChar(100)
+
+  description String @db.Text
+
+  amount Decimal @db.Decimal(15, 2)
+
+  // Entity version for synchronization
+  version Int @default(1)
+
+  // Soft deletion for synchronization
+  isDeleted Boolean @default(false) @map("is_deleted")
+
+  deletedAt DateTime? @map("deleted_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  branch Branch @relation( fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@unique([branchId, referenceNumber])
+  @@index([branchId, isDeleted])
+  @@index([branchId, updatedAt])
+
+  @@map("business_records")
 }

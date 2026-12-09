@@ -44,7 +44,16 @@
     "pull:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/pull-branch.ts",
 
     "sync:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/sync-branch.ts",
-    "sync:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/sync-branch.ts"
+    "sync:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/sync-branch.ts",
+
+
+    "test:business-create:central": "dotenv -e .env.central -o -- tsx prisma/scripts/test-business-record-create.ts",
+    "test:business-create:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/test-business-record-create.ts",
+    "test:business-create:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/test-business-record-create.ts",
+    "test:business-update:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/test-business-record-update.ts",
+    "test:business-update:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/test-business-record-update.ts",
+    "test:business-delete:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/test-business-record-delete.ts",
+    "test:business-delete:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/test-business-record-delete.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

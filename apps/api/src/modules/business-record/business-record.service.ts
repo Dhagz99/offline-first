@@ -9,6 +9,10 @@ import {
     businessRecordParamsSchema,
     updateBusinessRecordSchema,
     deleteBusinessRecordSchema,
+    businessRecordListResultSchema,
+    BusinessRecordListResult,
+    businessRecordQuerySchema,
+    BUSINESS_RECORD_MAX_OFFSET,
 } from "@repo/shared";
 
 import { prisma } from "@/lib/database/prisma";
@@ -28,14 +32,17 @@ import {
     deleteBusinessRecordRepo,
     findBusinessRecordByIdRepo,
     findBusinessRecordByReferenceRepo,
+    listBusinessRecordsRepo,
     updateBusinessRecordRepo,
 } from "./business-record.repository";
 
 import {
     mapBusinessRecordPayload,
+    mapBusinessRecordPayloadList,
 } from "./business-record.mapper";
 import { UpdateBusinessRecordInput } from "@repo/shared";
 import { DeleteBusinessRecordInput } from "@repo/shared";
+import { BusinessRecordQueryInput } from "../../../../../packages/shared/dist";
 
 /* =========================
    BRANCH MODE VALIDATION
@@ -708,6 +715,227 @@ export async function deleteBusinessRecordService(
 
         {
             isolationLevel: "ReadCommitted",
+
+            maxWait: 10_000,
+
+            timeout: 30_000,
+        }
+    );
+}
+
+
+/* =========================
+   LIST BUSINESS RECORDS
+========================= */
+
+export async function listBusinessRecordsService(
+    input: BusinessRecordQueryInput = {}
+): Promise<BusinessRecordListResult> {
+    /* =========================
+       VALIDATE APPLICATION MODE
+    ========================= */
+
+    const branchId = getBusinessRecordBranchId();
+
+    /* =========================
+       VALIDATE QUERY PARAMETERS
+    ========================= */
+
+    const parsed =
+        businessRecordQuerySchema.safeParse(input);
+
+    if (!parsed.success) {
+        throw new AppError(
+            parsed.error.issues[0]?.message
+                ?? "Invalid business record query",
+            400,
+            ErrorCodes.VALIDATION_ERROR
+        );
+    }
+
+    const query = parsed.data;
+
+    /* =========================
+       VALIDATE PAGINATION OFFSET
+    ========================= */
+
+    const offset =
+        (query.page - 1) * query.limit;
+
+    if (
+        !Number.isSafeInteger(offset) ||
+        offset > BUSINESS_RECORD_MAX_OFFSET
+    ) {
+        throw new AppError(
+            "Requested pagination offset exceeds the allowed limit",
+            400,
+            ErrorCodes.VALIDATION_ERROR
+        );
+    }
+
+    /* =========================
+       CONSISTENT READ TRANSACTION
+    ========================= */
+
+    return prisma.$transaction(
+        async (tx) => {
+            /* =========================
+               VALIDATE LOCAL BRANCH
+            ========================= */
+
+            await validateLocalBranch(
+                tx,
+                branchId
+            );
+
+            /* =========================
+               RETRIEVE BUSINESS RECORDS
+            ========================= */
+
+            const { records, total } =
+                await listBusinessRecordsRepo(
+                    tx,
+                    {
+                        ...query,
+
+                        branchId,
+                    }
+                );
+
+            /* =========================
+               MAP BUSINESS RECORDS
+            ========================= */
+
+            const data =
+                mapBusinessRecordPayloadList(
+                    records
+                );
+
+            /* =========================
+               PAGINATION METADATA
+            ========================= */
+
+            const totalPages = Math.ceil(
+                total / query.limit
+            );
+
+            /* =========================
+               VALIDATE RESPONSE
+            ========================= */
+
+            return businessRecordListResultSchema.parse({
+                data,
+
+                pagination: {
+                    page: query.page,
+
+                    limit: query.limit,
+
+                    total,
+
+                    totalPages,
+
+                    hasNextPage:
+                        query.page < totalPages,
+
+                    hasPreviousPage:
+                        totalPages > 0 &&
+                        query.page > 1,
+                },
+            });
+        },
+
+        {
+            isolationLevel: "RepeatableRead",
+
+            maxWait: 10_000,
+
+            timeout: 30_000,
+        }
+    );
+}
+
+/* =========================
+   GET BUSINESS RECORD BY ID
+========================= */
+
+export async function getBusinessRecordByIdService(
+    id: string
+): Promise<BusinessRecordPayload> {
+    /* =========================
+       VALIDATE APPLICATION MODE
+    ========================= */
+
+    const branchId = getBusinessRecordBranchId();
+
+    /* =========================
+       VALIDATE RECORD ID
+    ========================= */
+
+    const parsedParams =
+        businessRecordParamsSchema.safeParse({
+            id,
+        });
+
+    if (!parsedParams.success) {
+        throw new AppError(
+            "Invalid business record ID",
+            400,
+            ErrorCodes.VALIDATION_ERROR
+        );
+    }
+
+    const recordId = parsedParams.data.id;
+
+    /* =========================
+       READ BUSINESS RECORD
+    ========================= */
+
+    return prisma.$transaction(
+        async (tx) => {
+            /* =========================
+               VALIDATE LOCAL BRANCH
+            ========================= */
+
+            await validateLocalBranch(
+                tx,
+                branchId
+            );
+
+            /* =========================
+               FIND BUSINESS RECORD
+            ========================= */
+
+            const record =
+                await findBusinessRecordByIdRepo(
+                    tx,
+                    recordId,
+                    branchId
+                );
+
+            /* =========================
+               VALIDATE RECORD EXISTENCE
+            ========================= */
+
+            if (!record) {
+                throw new AppError(
+                    "Business record was not found",
+                    404,
+                    ErrorCodes.BUSINESS_RECORD_NOT_FOUND
+                );
+            }
+
+            /* =========================
+               RETURN BUSINESS RECORD
+            ========================= */
+
+            return mapBusinessRecordPayload(
+                record
+            );
+        },
+
+        {
+            isolationLevel: "RepeatableRead",
 
             maxWait: 10_000,
 

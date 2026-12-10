@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
     businessRecordAmountSchema,
+    businessRecordPayloadSchema,
     businessRecordVersionSchema,
 } from "../sync/business-record.schema";
 
@@ -12,6 +13,8 @@ import {
 export const BUSINESS_RECORD_MAX_PAGE_SIZE = 100;
 
 export const BUSINESS_RECORD_DEFAULT_PAGE_SIZE = 10;
+
+export const BUSINESS_RECORD_MAX_OFFSET = 1_000_000;
 
 /* =========================
    REFERENCE NUMBER
@@ -188,6 +191,55 @@ export const businessRecordQuerySchema = z
     })
     .strict();
 
+
+    /* =========================
+   PAGINATION METADATA
+========================= */
+
+export const businessRecordPaginationSchema = z
+    .object({
+        page: z
+            .number()
+            .int()
+            .min(1),
+
+        limit: z
+            .number()
+            .int()
+            .min(1)
+            .max(BUSINESS_RECORD_MAX_PAGE_SIZE),
+
+        total: z
+            .number()
+            .int()
+            .nonnegative(),
+
+        totalPages: z
+            .number()
+            .int()
+            .nonnegative(),
+
+        hasNextPage: z.boolean(),
+
+        hasPreviousPage: z.boolean(),
+    })
+    .strict();
+
+/* =========================
+   LIST BUSINESS RECORD RESULT
+========================= */
+
+export const businessRecordListResultSchema = z
+    .object({
+        data: z.array(
+            businessRecordPayloadSchema
+        ),
+
+        pagination:
+            businessRecordPaginationSchema,
+    })
+    .strict();
+
 /* =========================
    TYPES
 ========================= */
@@ -226,4 +278,13 @@ export type BusinessRecordQuery = z.infer<
 
 export type BusinessRecordQueryInput = z.input<
     typeof businessRecordQuerySchema
+>;
+
+
+export type BusinessRecordPagination = z.infer<
+    typeof businessRecordPaginationSchema
+>;
+
+export type BusinessRecordListResult = z.infer<
+    typeof businessRecordListResultSchema
 >;

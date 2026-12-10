@@ -1,3 +1,4 @@
+import { BusinessRecordQuery } from "../../../../../packages/shared/dist";
 import type {
     Prisma,
     BusinessRecord,
@@ -23,6 +24,16 @@ type UpdateBusinessRecordRepoInput =
 
         branchId: string;
     };
+
+type ListBusinessRecordsRepoInput =
+    BusinessRecordQuery & {
+        branchId: string;
+    };
+
+type ListBusinessRecordsRepoResult = {
+    records: BusinessRecord[];
+    total: number;
+};
 
 /* =========================
    CREATE BUSINESS RECORD
@@ -201,4 +212,113 @@ export async function deleteBusinessRecordRepo(
         input.id,
         input.branchId
     );
+}
+
+
+
+/* =========================
+   LIST BUSINESS RECORDS
+========================= */
+
+export async function listBusinessRecordsRepo(
+    tx: Prisma.TransactionClient,
+    input: ListBusinessRecordsRepoInput
+): Promise<ListBusinessRecordsRepoResult> {
+    const {
+        branchId,
+        page,
+        limit,
+        search,
+        status,
+        sortBy,
+        sortOrder,
+    } = input;
+
+    /* =========================
+       PAGINATION
+    ========================= */
+
+    const skip = (page - 1) * limit;
+
+    /* =========================
+       BRANCH DATA ISOLATION
+    ========================= */
+
+    const where: Prisma.BusinessRecordWhereInput = {
+        branchId,
+    };
+
+    /* =========================
+       STATUS FILTER
+    ========================= */
+
+    if (status === "ACTIVE") {
+        where.isDeleted = false;
+    }
+
+    if (status === "DELETED") {
+        where.isDeleted = true;
+    }
+
+    /* =========================
+       SEARCH FILTER
+    ========================= */
+
+    const keyword = search?.trim();
+
+    if (keyword) {
+        where.OR = [
+            {
+                referenceNumber: {
+                    contains: keyword,
+                    mode: "insensitive",
+                },
+            },
+            {
+                description: {
+                    contains: keyword,
+                    mode: "insensitive",
+                },
+            },
+        ];
+    }
+
+    /* =========================
+       SORT CONFIGURATION
+    ========================= */
+
+    const orderBy:
+        Prisma.BusinessRecordOrderByWithRelationInput[] = [
+            {
+                [sortBy]: sortOrder,
+            },
+            {
+                id: "asc",
+            },
+        ];
+
+    /* =========================
+       RETRIEVE RECORDS
+    ========================= */
+
+    const [records, total] = await Promise.all([
+        tx.businessRecord.findMany({
+            where,
+
+            orderBy,
+
+            skip,
+
+            take: limit,
+        }),
+
+        tx.businessRecord.count({
+            where,
+        }),
+    ]);
+
+    return {
+        records,
+        total,
+    };
 }

@@ -127,6 +127,27 @@ COPY --from=builder --chown=api:nodejs \
 
 USER api
 
+
+# Verify production files
+RUN set -e; \
+    test -x /app/node_modules/.bin/prisma \
+        || { echo "ERROR: Prisma executable missing"; exit 1; }; \
+    test -x /app/node_modules/.bin/tsx \
+        || { echo "ERROR: TSX executable missing"; exit 1; }; \
+    test -f /app/prisma/schema.prisma \
+        || { echo "ERROR: Prisma schema missing"; exit 1; }; \
+    test -d /app/prisma/migrations \
+        || { echo "ERROR: Prisma migrations missing"; exit 1; }; \
+    test -f /app/prisma.config.ts \
+        || { echo "ERROR: Prisma configuration missing"; exit 1; }; \
+    test -f /app/prisma/seed.ts \
+        || { echo "ERROR: Prisma seed missing"; exit 1; }; \
+    test -f /app/src/lib/database/prisma.ts \
+        || { echo "ERROR: Prisma database module missing"; exit 1; }; \
+    test -f /app/dist/server.mjs \
+        || { echo "ERROR: Compiled server missing"; exit 1; }; \
+    echo "SUCCESS: All production files verified"
+
 # Verify production files
 RUN test -x /app/node_modules/.bin/prisma \
     && test -x /app/node_modules/.bin/tsx \

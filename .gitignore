@@ -109,3 +109,5 @@ apps/web/.env.branch-b
 apps/web/.next-central/
 apps/web/.next-branch-a/
 apps/web/.next-branch-b/
+
+apps/api/src/modules/business-record/business-record.mapper.test.ts

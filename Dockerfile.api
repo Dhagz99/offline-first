@@ -1,0 +1,142 @@
+FROM node:26-bookworm-slim AS base
+
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+
+#RUN corepack enable
+
+RUN npm install -g corepack && corepack enable
+
+WORKDIR /app
+
+# ==========================================
+# DEPENDENCIES
+# ==========================================
+
+FROM base AS dependencies
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        openssl \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY package.json \
+     pnpm-lock.yaml \
+     pnpm-workspace.yaml \
+     turbo.json \
+     tsconfig.base.json \
+     ./
+
+COPY apps/api/package.json apps/api/package.json
+COPY packages/shared/package.json packages/shared/package.json
+
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
+    pnpm install --frozen-lockfile --filter api...
+
+# ==========================================
+# BUILDER
+# ==========================================
+
+FROM dependencies AS builder
+
+COPY apps/api apps/api
+COPY packages/shared packages/shared
+
+# Generate Prisma Client
+RUN DATABASE_URL="postgresql://unused:unused@localhost:5432/unused" \
+    pnpm --filter api generate
+
+# Build shared package
+RUN pnpm --filter @repo/shared build
+
+# Build backend
+RUN pnpm --filter api build
+
+# Prepare production dependencies
+# Prepare production dependencies
+RUN pnpm --filter api --prod deploy /prod/api
+
+# Verify production dependencies
+RUN test -x /prod/api/node_modules/.bin/prisma \
+    && test -x /prod/api/node_modules/.bin/tsx
+
+# ==========================================
+# PRODUCTION RUNNER
+# ==========================================
+
+# ==========================================
+# PRODUCTION RUNNER
+# ==========================================
+
+FROM node:26-bookworm-slim AS runner
+
+ENV NODE_ENV=production
+ENV PORT=5001
+ENV PATH="/app/node_modules/.bin:${PATH}"
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends \
+        openssl \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Remove unused npm and its vulnerable dependencies
+RUN rm -rf /usr/local/lib/node_modules/npm \
+    && rm -f /usr/local/bin/npm \
+             /usr/local/bin/npx
+
+RUN groupadd --system --gid 1001 nodejs \
+    && useradd --system --uid 1001 --gid nodejs api \
+    && mkdir -p /app/logs \
+                /app/storage/working-permits \
+    && chown -R api:nodejs /app/logs /app/storage
+
+
+
+# Production package configuration
+COPY --from=builder --chown=api:nodejs \
+    /prod/api/package.json ./package.json
+
+# Production dependencies
+COPY --from=builder --chown=api:nodejs \
+    /prod/api/node_modules ./node_modules
+
+# Compiled backend
+COPY --from=builder --chown=api:nodejs \
+    /app/apps/api/dist ./dist
+
+# Source files required by seeders
+COPY --from=builder --chown=api:nodejs \
+    /app/apps/api/src ./src
+
+# Prisma schema, migrations and seeders
+COPY --from=builder --chown=api:nodejs \
+    /app/apps/api/prisma ./prisma
+
+# Generated Prisma Client
+COPY --from=builder --chown=api:nodejs \
+    /app/apps/api/generated ./generated
+
+# Prisma configuration
+COPY --from=builder --chown=api:nodejs \
+    /app/apps/api/prisma.config.ts ./prisma.config.ts
+
+USER api
+
+# Verify production files
+RUN test -x /app/node_modules/.bin/prisma \
+    && test -x /app/node_modules/.bin/tsx \
+    && test -f /app/prisma/schema.prisma \
+    && test -d /app/prisma/migrations \
+    && test -f /app/prisma.config.ts \
+    && test -f /app/prisma/seed.ts \
+    && test -f /app/src/lib/database/prisma.ts \
+    && test -f /app/dist/server.mjs
+
+EXPOSE 5001
+
+CMD ["node", "dist/server.mjs"]

@@ -1,0 +1,245 @@
+name: CI Validation and Security
+
+on:
+  pull_request:
+    branches:
+      - main
+
+  workflow_call:
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  # ==========================================
+  # 1. CODE VALIDATION
+  # ==========================================
+  validate:
+    name: Code Validation
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate Prisma schema
+        run: pnpm --filter api exec prisma validate
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci_db
+
+      - name: Generate Prisma Client
+        run: pnpm --filter api exec prisma generate
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci_db
+
+      - name: Run ESLint
+        run: pnpm -r run lint
+
+      - name: TypeScript validation - Web
+        run: pnpm --filter web exec tsc --noEmit
+
+      - name: TypeScript validation - API
+        run: pnpm --filter api exec tsc --noEmit
+
+      - name: Run automated tests
+        run: pnpm -r run test
+
+  # ==========================================
+  # 2. DEPENDENCY SECURITY
+  # ==========================================
+  dependency-security:
+    name: Dependency Security
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Audit dependencies
+        run: pnpm audit --audit-level=high
+
+  # ==========================================
+  # 3. SECRET DETECTION
+  # ==========================================
+  secret-security:
+    name: Secret Detection
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/repo" \
+            zricethezav/gitleaks:v8.24.2 \
+            git /repo --redact --exit-code 1
+
+  # ==========================================
+  # 4. STATIC CODE SECURITY
+  # ==========================================
+  static-security:
+    name: Static Code Security
+    runs-on: ubuntu-latest
+
+    container:
+      image: semgrep/semgrep
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Run Semgrep
+        run: |
+          semgrep scan \
+            --config p/security-audit \
+            --config p/owasp-top-ten \
+            --error
+
+  # ==========================================
+  # 5. DOCKERFILE VALIDATION
+  # ==========================================
+  dockerfile-validation:
+    name: Dockerfile Validation
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        dockerfile:
+          - Dockerfile.web
+          - Dockerfile.api
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Run Hadolint
+        uses: hadolint/hadolint-action@54c9adbab1582c2ef04b2016b760714a4bfde3cf # v3.1.0
+        with:
+          dockerfile: ${{ matrix.dockerfile }}
+          failure-threshold: error
+
+  # ==========================================
+  # 6. DOCKER BUILD AND SECURITY SCAN
+  # ==========================================
+  docker-validation:
+    name: Docker Validation (${{ matrix.image }})
+    runs-on: ubuntu-latest
+
+    needs:
+      - validate
+      - dependency-security
+      - secret-security
+      - static-security
+      - dockerfile-validation
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ssp-test-web
+            dockerfile: Dockerfile.web
+
+          - image: ssp-test-api
+            dockerfile: Dockerfile.api
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build Docker image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: false
+          load: true
+          tags: ${{ matrix.image }}:ci
+
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+          build-args: |
+            NEXT_PUBLIC_BACKEND_LAN_URL=${{ vars.NEXT_PUBLIC_BACKEND_LAN_URL }}
+            NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL }}
+            NEXT_PUBLIC_SOCKET_URL=${{ vars.NEXT_PUBLIC_SOCKET_URL }}
+
+      - name: Scan Docker image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ matrix.image }}:ci
+          format: table
+          exit-code: "1"
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          vuln-type: os,library
+
+  # ==========================================
+  # 7. FINAL VALIDATION GATE
+  # ==========================================
+  ci-gate:
+    name: CI Gate
+    runs-on: ubuntu-latest
+
+    if: ${{ always() }}
+
+    needs:
+      - validate
+      - dependency-security
+      - secret-security
+      - static-security
+      - dockerfile-validation
+      - docker-validation
+
+    steps:
+      - name: Verify all checks passed
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+
+          if echo "$RESULTS" | jq -e \
+            'all(.[]; . == "success")'; then
+            echo "All CI checks passed."
+          else
+            echo "One or more CI checks failed."
+            exit 1
+          fi

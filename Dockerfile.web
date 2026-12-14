@@ -1,0 +1,103 @@
+
+
+FROM node:26-bookworm-slim AS base
+
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+
+#RUN corepack enable
+
+RUN npm install -g corepack && corepack enable
+
+WORKDIR /app
+
+# ==========================================
+# DEPENDENCIES
+# ==========================================
+
+FROM base AS dependencies
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json tsconfig.base.json ./
+
+COPY apps/web/package.json apps/web/package.json
+COPY packages/shared/package.json packages/shared/package.json
+
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
+    pnpm install --frozen-lockfile --filter web...
+
+# ==========================================
+# BUILDER
+# ==========================================
+
+FROM dependencies AS builder
+
+COPY apps/web apps/web
+COPY packages/shared packages/shared
+
+# Public environment variables
+ARG NEXT_PUBLIC_BACKEND_LAN_URL=http://localhost:5001
+ARG NEXT_PUBLIC_API_URL=http://localhost:5001/api
+ARG NEXT_PUBLIC_SOCKET_URL=http://localhost:5001
+
+ENV NEXT_PUBLIC_BACKEND_LAN_URL=$NEXT_PUBLIC_BACKEND_LAN_URL
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ENV NEXT_PUBLIC_SOCKET_URL=$NEXT_PUBLIC_SOCKET_URL
+
+ENV NEXT_TELEMETRY_DISABLED=1
+
+# Build shared package
+RUN pnpm --filter @repo/shared build
+
+# Build Next.js
+RUN pnpm --filter web build
+
+# Verify standalone production output
+RUN ls -la /app/apps/web/.next \
+    && test -d /app/apps/web/.next/standalone \
+    && test -f /app/apps/web/.next/standalone/apps/web/server.js
+
+# ==========================================
+# PRODUCTION RUNNER
+# ==========================================
+
+# ==========================================
+# PRODUCTION RUNNER
+# ==========================================
+
+FROM node:26-bookworm-slim AS runner
+
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV PORT=3001
+ENV HOSTNAME=0.0.0.0
+
+WORKDIR /app
+
+# Apply operating system security updates
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends \
+        openssl \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Remove unused npm and its vulnerable dependencies
+RUN rm -rf /usr/local/lib/node_modules/npm \
+    && rm -f /usr/local/bin/npm \
+             /usr/local/bin/npx
+
+# Create non-root application user
+RUN groupadd --system --gid 1001 nodejs \
+    && useradd --system --uid 1001 --gid nodejs nextjs
+
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/standalone ./
+
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/static ./apps/web/.next/static
+
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/public ./apps/web/public
+
+USER nextjs
+
+EXPOSE 3001
+
+CMD ["node", "apps/web/server.js"]

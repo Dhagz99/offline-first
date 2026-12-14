@@ -1,0 +1,3 @@
+# Temporarily exclude inactive branch deployment configuration
+# TODO: Fix non-root runtime users before branch deployment
+infrastructure/branch/Dockerfile

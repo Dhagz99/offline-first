@@ -150,14 +150,14 @@ RUN set -e; \
     echo "SUCCESS: All production files verified"
 
 # Verify production files
-RUN test -x /app/node_modules/.bin/prisma \
-    && test -x /app/node_modules/.bin/tsx \
-    && test -f /app/prisma/schema.prisma \
-    && test -d /app/prisma/migrations \
-    && test -f /app/prisma.config.ts \
-    && test -f /app/prisma/seed.ts \
-    && test -f /app/src/lib/database/prisma.ts \
-    && test -f /app/dist/server.mjs
+# RUN test -x /app/node_modules/.bin/prisma \
+#     && test -x /app/node_modules/.bin/tsx \
+#     && test -f /app/prisma/schema.prisma \
+#     && test -d /app/prisma/migrations \
+#     && test -f /app/prisma.config.ts \
+#     && test -f /app/prisma/seed.ts \
+#     && test -f /app/src/lib/database/prisma.ts \
+#     && test -f /app/dist/server.mjs
 
 EXPOSE 5001
 

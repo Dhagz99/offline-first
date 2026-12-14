@@ -46,6 +46,15 @@
     "test:business-delete:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/test-business-record-delete.ts",
     "test:business-read:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/test-business-record-read.ts",
     "test:business-read:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/test-business-record-read.ts",
+    "test:business-concurrency:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/test-business-record-concurrency.ts",
+    "test:business-concurrency:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/test-business-record-concurrency.ts",
+    "test:business-offline:prepare:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/test-business-record-offline.ts prepare",
+    "test:business-offline:verify:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/test-business-record-offline.ts verify",
+    "test:business-offline:continue:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/test-business-record-offline.ts continue",
+
+    "test:business-offline:prepare:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/test-business-record-offline.ts prepare",
+    "test:business-offline:verify:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/test-business-record-offline.ts verify",
+    "test:business-offline:continue:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/test-business-record-offline.ts continue",
     "lint": "eslint src prisma",
     "lint:fix": "eslint src prisma --fix",
     "lint:any": "eslint src prisma --rule \"@typescript-eslint/no-explicit-any:error\""

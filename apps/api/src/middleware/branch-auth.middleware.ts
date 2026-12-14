@@ -32,7 +32,7 @@ export async function branchAuthMiddleware(
     res: Response,
     next: NextFunction
 ) {
-    try {
+try {
         const apiKey = req.get("x-branch-api-key");
 
         if (

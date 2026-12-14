@@ -13,6 +13,7 @@ import {
     BusinessRecordListResult,
     businessRecordQuerySchema,
     BUSINESS_RECORD_MAX_OFFSET,
+    BusinessRecordQueryInput,
 } from "@repo/shared";
 
 import { prisma } from "@/lib/database/prisma";
@@ -42,7 +43,6 @@ import {
 } from "./business-record.mapper";
 import { UpdateBusinessRecordInput } from "@repo/shared";
 import { DeleteBusinessRecordInput } from "@repo/shared";
-import { BusinessRecordQueryInput } from "../../../../../packages/shared/dist";
 
 /* =========================
    BRANCH MODE VALIDATION

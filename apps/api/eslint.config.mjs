@@ -3,42 +3,48 @@ import tseslint from "typescript-eslint";
 import globals from "globals";
 
 export default tseslint.config(
-  {
-    ignores: [
-      "dist/**",
-      "node_modules/**",
-      "coverage/**",
-      "generated/**",
-      "src/generated/**",
-      "prisma/generated/**",
-    ],
-  },
-
-  js.configs.recommended,
-
-  ...tseslint.configs.recommended,
-
-  {
-    files: ["**/*.ts", "**/*.mts", "**/*.cts"],
-
-    languageOptions: {
-      globals: {
-        ...globals.node,
-      },
+    {
+        ignores: [
+            "node_modules/**",
+            "dist/**",
+            "generated/**",
+            "coverage/**",
+            "storage/**",
+        ],
     },
 
-    rules: {
-      "@typescript-eslint/no-unused-vars": [
-        "warn",
-        {
-          argsIgnorePattern: "^_",
-          varsIgnorePattern: "^_",
+    js.configs.recommended,
+
+    ...tseslint.configs.recommended,
+
+    {
+        files: ["**/*.ts"],
+
+        languageOptions: {
+            globals: {
+                ...globals.node,
+            },
         },
-      ],
 
-      "@typescript-eslint/no-explicit-any": "error",
+        rules: {
+            "@typescript-eslint/no-explicit-any": "error",
 
-      "no-console": "off",
-    },
-  }
+            "@typescript-eslint/no-unused-vars": [
+                "error",
+                {
+                    argsIgnorePattern: "^_",
+                    varsIgnorePattern: "^_",
+                    caughtErrorsIgnorePattern: "^_",
+                },
+            ],
+
+            "@typescript-eslint/no-require-imports": "error",
+
+            "@typescript-eslint/ban-ts-comment": "error",
+
+            "no-console": "off",
+
+            "no-debugger": "error",
+        },
+    }
 );

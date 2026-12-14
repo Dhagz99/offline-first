@@ -107,8 +107,7 @@ export function registerSocketHandlers(
                     ),
             });
 
-        } catch (error) {
-
+        } catch {
             console.error(
                 "[SOCKET] Initialization failed",
                 {
@@ -118,7 +117,7 @@ export function registerSocketHandlers(
             );
 
             socket.disconnect(true);
-        }
+            }
     });
 }
 

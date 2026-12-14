@@ -7,7 +7,6 @@ import {
   ShieldCheck,
   Pencil,
   KeyRound,
-  Users,
 } from "lucide-react";
 
 type RoleTableProps = {

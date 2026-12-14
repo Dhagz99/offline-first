@@ -22,7 +22,8 @@
   },
   "include": [
     "src",
-    "generated"
+    "generated",
+    "prisma/**/*.ts"
   ],
   "exclude": [
     "node_modules",

@@ -105,7 +105,7 @@ export default function AccessControlView() {
                 "Success",
                 "Role created successfully."
             );
-        } catch (error) {
+        } catch{
             SweetAlert.errorAlert(
                 "Failed",
                 "Failed to created role."
@@ -124,7 +124,7 @@ export default function AccessControlView() {
                 "Success",
                 "Role updated successfully."
             );
-        } catch (error) {
+        } catch  {
             SweetAlert.errorAlert(
                 "Failed",
                 "Failed to update role."

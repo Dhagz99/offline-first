@@ -7,6 +7,7 @@ import branchRoutes from "@/modules/admin/branch/branch.routes";
 import { centralOnly } from '@/middleware/central-only.middleware';
 import syncRoutes from "@/modules/sync/sync.route";
 import syncMonitoringRoutes from "@/modules/admin/sync-monitoring/sync-monitoring.routes";
+import businessRecordRoutes from "@/modules/business-record/business-record.routes";
 
 const router = Router();
 
@@ -39,6 +40,15 @@ router.use("/sync", syncRoutes);
 router.use(
     "/admin/sync",
     syncMonitoringRoutes
+);
+
+/* ==========================================
+   BUSINESS RECORDS
+========================================== */
+
+router.use(
+    "/business-records",
+    businessRecordRoutes
 );
 
 

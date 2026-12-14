@@ -10,7 +10,6 @@
     "create:user": "tsx prisma/factories/user.factory.ts",
     "setup:admin": "tsx prisma/scripts/create-admin.ts",
     "test": "vitest",
-    "lint": "eslint .",
     "test:run": "vitest run",
     "test:coverage": "vitest run --coverage",
     "prisma": "prisma",
@@ -31,12 +30,25 @@
     "db:studio:branch-b": "dotenv -e .env.branch-b -o -- prisma studio --port 5557",
     "db:seed:central": "dotenv -e .env.central -o -- prisma db seed",
     "db:admin:central": "dotenv -e .env.central -o -- tsx prisma/scripts/create-admin.ts",
+    "db:seed:permissions": "dotenv -e .env.central -o -- tsx prisma/scripts/seed-permissions.ts",
     "provision:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/provision-branch.ts",
     "provision:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/provision-branch.ts",
     "pull:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/pull-branch.ts",
     "pull:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/pull-branch.ts",
     "sync:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/sync-branch.ts",
-    "sync:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/sync-branch.ts"
+    "sync:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/sync-branch.ts",
+    "test:business-create:central": "dotenv -e .env.central -o -- tsx prisma/scripts/test-business-record-create.ts",
+    "test:business-create:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/test-business-record-create.ts",
+    "test:business-create:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/test-business-record-create.ts",
+    "test:business-update:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/test-business-record-update.ts",
+    "test:business-update:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/test-business-record-update.ts",
+    "test:business-delete:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/test-business-record-delete.ts",
+    "test:business-delete:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/test-business-record-delete.ts",
+    "test:business-read:branch-a": "dotenv -e .env.branch-a -o -- tsx prisma/scripts/test-business-record-read.ts",
+    "test:business-read:branch-b": "dotenv -e .env.branch-b -o -- tsx prisma/scripts/test-business-record-read.ts",
+    "lint": "eslint src prisma",
+    "lint:fix": "eslint src prisma --fix",
+    "lint:any": "eslint src prisma --rule \"@typescript-eslint/no-explicit-any:error\""
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -61,7 +73,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@eslint/js": "^10.0.1",
+    "@eslint/js": "^9.39.5",
     "@types/bcrypt": "^6.0.0",
     "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.19",

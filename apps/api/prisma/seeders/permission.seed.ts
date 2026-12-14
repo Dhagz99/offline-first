@@ -34,6 +34,30 @@ export async function seedPermissions(
             name: "Manage Synchronization",
             description: "Manage synchronization and resolve conflicts",
         },
+         /* ==========================================
+           BUSINESS RECORDS
+        ========================================== */
+
+        {
+            code: "BUSINESS_RECORD_VIEW",
+            name: "View Business Records",
+            description: "View and search business records",
+        },
+        {
+            code: "BUSINESS_RECORD_CREATE",
+            name: "Create Business Records",
+            description: "Create new business records",
+        },
+        {
+            code: "BUSINESS_RECORD_UPDATE",
+            name: "Update Business Records",
+            description: "Update existing business records",
+        },
+        {
+            code: "BUSINESS_RECORD_DELETE",
+            name: "Delete Business Records",
+            description: "Soft-delete existing business records",
+        },
     ];
 
     for (const permission of permissions) {

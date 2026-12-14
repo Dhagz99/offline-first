@@ -33,7 +33,7 @@ export default function LoginForm() {
                 "Success",
                 "Login successful"
             );
-        } catch (error) {
+        } catch  {
             SweetAlert.errorAlert(
                 "Error",
                 "Invalid credentials"

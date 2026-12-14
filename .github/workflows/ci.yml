@@ -41,6 +41,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # ==========================================
+      # BUILD SHARED WORKSPACE PACKAGE
+      # ==========================================
+      - name: Build shared package
+        run: pnpm --filter @repo/shared build
+
       - name: Validate Prisma schema
         run: pnpm --filter api exec prisma validate
         env:

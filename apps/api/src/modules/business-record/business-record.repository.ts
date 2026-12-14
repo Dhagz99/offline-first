@@ -1,10 +1,10 @@
-import { BusinessRecordQuery } from "../../../../../packages/shared/dist";
 import type {
     Prisma,
     BusinessRecord,
 } from "../../../generated/prisma/client";
 
 import type {
+    BusinessRecordQuery,
     CreateBusinessRecordInput,
     UpdateBusinessRecordInput,
 } from "@repo/shared";

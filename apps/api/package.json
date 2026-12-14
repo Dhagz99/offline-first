@@ -7,7 +7,7 @@
     "dev": "tsx watch --tsconfig tsconfig.json src/server.ts",
     "build": "pnpm typecheck && tsup",
     "typecheck": "tsc -p tsconfig.build.json",
-    "start": "node dist/server.mjs",
+     "start": "node dist/server.js",
     "create:user": "tsx prisma/factories/user.factory.ts",
     "setup:admin": "tsx prisma/scripts/create-admin.ts",
     "test": "vitest run --passWithNoTests --exclude '**/business-record.mapper.test.ts'",

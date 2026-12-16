@@ -56,7 +56,13 @@
     "test:business-offline:continue:branch-b": "dotenv -e .env.branch-b -o -- node ./node_modules/tsx/dist/cli.mjs prisma/scripts/test-business-record-offline.ts continue",
     "lint": "eslint src prisma",
     "lint:fix": "eslint src prisma --fix",
-    "lint:any": "eslint src prisma --rule \"@typescript-eslint/no-explicit-any:error\""
+    "lint:any": "eslint src prisma --rule \"@typescript-eslint/no-explicit-any:error\"",
+
+    "test:unit": "vitest run",
+    "test:integration": "dotenv -e .env.integration -o -- node ./node_modules/vitest/vitest.mjs run --config vitest.integration.config.mts",
+    "db:validate:integration": "dotenv -e .env.integration -o -- node ./node_modules/prisma/build/index.js validate",
+    "db:deploy:integration": "dotenv -e .env.integration -o -- node ./node_modules/prisma/build/index.js migrate deploy",
+    "db:studio:integration": "dotenv -e .env.integration -o -- node ./node_modules/prisma/build/index.js studio --port 5558"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -89,7 +95,7 @@
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
-    "@types/node": "^26.1.0",
+    "@types/node": "^26.1.2",
     "@types/pg": "^8.20.0",
     "@typescript/native": "npm:typescript@7.0.2",
     "dotenv-cli": "^11.1.0",

@@ -1,0 +1,36 @@
+name: offline-first-testing
+
+services:
+  central-test-db:
+    image: postgres:17.2
+    container_name: central-test-db
+    restart: "no"
+
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: integration_test_password
+      POSTGRES_DB: central_test_db
+
+    ports:
+      - "127.0.0.1:15436:5432"
+
+    volumes:
+      - central_test_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U postgres -d central_test_db
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+    networks:
+      - testing_net
+
+networks:
+  testing_net:
+    driver: bridge
+
+volumes:
+  central_test_data:

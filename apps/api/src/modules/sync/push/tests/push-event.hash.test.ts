@@ -204,3 +204,188 @@ describe("Push event hashing", () => {
         );
     });
 });
+
+/* ==========================================
+   EXTENDED IDEMPOTENCY HASH TESTS
+========================================== */
+
+describe("Push event hash identity protection", () => {
+
+    it("normalizes uppercase UUIDs", () => {
+
+        const modified: SyncPushEvent = {
+            ...EVENT,
+
+            eventId: EVENT.eventId.toUpperCase(),
+
+            branchId: EVENT.branchId.toUpperCase(),
+
+            entityId: EVENT.entityId.toUpperCase(),
+
+            payload: {
+                ...EVENT.payload,
+
+                id: EVENT.payload.id.toUpperCase(),
+
+                branchId:
+                    EVENT.payload.branchId.toUpperCase(),
+            },
+        };
+
+        expect(
+            hashPushEvent(modified)
+        ).toBe(
+            hashPushEvent(EVENT)
+        );
+    });
+
+    it("detects a modified branch identity", () => {
+
+        const branchId =
+            "cdaa44df-ab43-4d85-8c4a-8ea1ef048e82";
+
+        const modified: SyncPushEvent = {
+            ...EVENT,
+
+            branchId,
+
+            payload: {
+                ...EVENT.payload,
+
+                branchId,
+            },
+        };
+
+        expect(
+            hashPushEvent(modified)
+        ).not.toBe(
+            hashPushEvent(EVENT)
+        );
+    });
+
+    it("detects a modified entity identity", () => {
+
+        const entityId =
+            "e12c7d3e-8231-4b39-8dc4-2ea32794e381";
+
+        const modified: SyncPushEvent = {
+            ...EVENT,
+
+            entityId,
+
+            payload: {
+                ...EVENT.payload,
+
+                id: entityId,
+            },
+        };
+
+        expect(
+            hashPushEvent(modified)
+        ).not.toBe(
+            hashPushEvent(EVENT)
+        );
+    });
+
+    it("detects a modified operation", () => {
+
+        const modified: SyncPushEvent = {
+            ...EVENT,
+
+            operation: "UPDATE",
+        };
+
+        expect(
+            hashPushEvent(modified)
+        ).not.toBe(
+            hashPushEvent(EVENT)
+        );
+    });
+
+    it("detects a modified reference number", () => {
+
+        const modified: SyncPushEvent = {
+            ...EVENT,
+
+            payload: {
+                ...EVENT.payload,
+
+                referenceNumber: "TEST-PUSH-002",
+            },
+        };
+
+        expect(
+            hashPushEvent(modified)
+        ).not.toBe(
+            hashPushEvent(EVENT)
+        );
+    });
+
+    it("detects a modified entity version", () => {
+
+        const modified: SyncPushEvent = {
+            ...EVENT,
+
+            payload: {
+                ...EVENT.payload,
+
+                version: 2,
+            },
+        };
+
+        expect(
+            hashPushEvent(modified)
+        ).not.toBe(
+            hashPushEvent(EVENT)
+        );
+    });
+
+    it("detects a modified deletion state", () => {
+
+        const modified: SyncPushEvent = {
+            ...EVENT,
+
+            payload: {
+                ...EVENT.payload,
+
+                isDeleted: true,
+
+                deletedAt:
+                    "2026-12-16T02:00:00.000Z",
+            },
+        };
+
+        expect(
+            hashPushEvent(modified)
+        ).not.toBe(
+            hashPushEvent(EVENT)
+        );
+    });
+
+    it("detects a modified event timestamp", () => {
+
+        const modified: SyncPushEvent = {
+            ...EVENT,
+
+            createdAt:
+                "2026-12-16T03:00:00.000Z",
+        };
+
+        expect(
+            hashPushEvent(modified)
+        ).not.toBe(
+            hashPushEvent(EVENT)
+        );
+    });
+
+    it("does not mutate the original event", () => {
+
+        const event = structuredClone(EVENT);
+
+        const original = structuredClone(event);
+
+        hashPushEvent(event);
+
+        expect(event).toEqual(original);
+    });
+});

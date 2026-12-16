@@ -104,6 +104,53 @@ const CREATED_AT =
 const UPDATED_AT =
     "2026-12-16T02:00:00.000Z";
 
+    /* ==========================================
+   IDEMPOTENCY TEST HELPERS
+========================================== */
+
+function createInboxFixture(
+    event: SyncPushEvent
+) {
+    return {
+        id: event.eventId,
+
+        branchId: event.branchId,
+
+        entityType: event.entityType,
+
+        entityId: event.entityId,
+
+        operation: event.operation,
+
+        payloadHash: hashPushEvent(event),
+
+        receivedAt: new Date(),
+    };
+}
+
+function expectNoPersistenceWrites() {
+
+    expect(
+        repo.createPushBusinessRecordRepo
+    ).not.toHaveBeenCalled();
+
+    expect(
+        repo.updatePushBusinessRecordRepo
+    ).not.toHaveBeenCalled();
+
+    expect(
+        repo.deletePushBusinessRecordRepo
+    ).not.toHaveBeenCalled();
+
+    expect(
+        repo.createPushInboxEventRepo
+    ).not.toHaveBeenCalled();
+
+    expect(
+        repo.createPushChangeLogRepo
+    ).not.toHaveBeenCalled();
+}
+
 function createEvent(): SyncPushEvent {
 
     return {
@@ -653,4 +700,259 @@ describe("Transactional push persistence", () => {
             "Transaction commit failed"
         );
     });
+
+    
+/* ==========================================
+   EXTENDED IDEMPOTENCY TESTS
+========================================== */
+
+it("does not execute any persistence writes for a duplicate CREATE", async () => {
+
+    const event = createEvent();
+
+    repo.findPushInboxEventRepo
+        .mockResolvedValue(
+            createInboxFixture(event)
+        );
+
+    const ack =
+        await persistPushEvent(
+            BRANCH,
+            event
+        );
+
+    expect(ack.status)
+        .toBe("DUPLICATE");
+
+    expectNoPersistenceWrites();
+
+    expect(
+        repo.findPushBusinessRecordRepo
+    ).not.toHaveBeenCalled();
+
+    expect(
+        repo.findPushConflictRepo
+    ).not.toHaveBeenCalled();
+});
+
+
+it("does not execute any persistence writes for a duplicate UPDATE", async () => {
+
+    const event = createUpdateEvent();
+
+    repo.findPushInboxEventRepo
+        .mockResolvedValue(
+            createInboxFixture(event)
+        );
+
+    const ack =
+        await persistPushEvent(
+            BRANCH,
+            event
+        );
+
+    expect(ack.status)
+        .toBe("DUPLICATE");
+
+    expectNoPersistenceWrites();
+});
+
+
+it("does not execute any persistence writes for a duplicate DELETE", async () => {
+
+    const event = createDeleteEvent();
+
+    repo.findPushInboxEventRepo
+        .mockResolvedValue(
+            createInboxFixture(event)
+        );
+
+    const ack =
+        await persistPushEvent(
+            BRANCH,
+            event
+        );
+
+    expect(ack.status)
+        .toBe("DUPLICATE");
+
+    expectNoPersistenceWrites();
+});
+
+
+it("rejects the same event ID with a modified amount", async () => {
+
+    const originalEvent = createEvent();
+
+    const modifiedEvent: SyncPushEvent = {
+        ...originalEvent,
+
+        payload: {
+            ...originalEvent.payload,
+
+            amount: "9999.00",
+        },
+    };
+
+    repo.findPushInboxEventRepo
+        .mockResolvedValue(
+            createInboxFixture(originalEvent)
+        );
+
+    const ack =
+        await persistPushEvent(
+            BRANCH,
+            modifiedEvent
+        );
+
+    expect(ack).toMatchObject({
+        status: "REJECTED",
+
+        code: "EVENT_ID_CONFLICT",
+    });
+
+    expectNoPersistenceWrites();
+});
+
+
+it("rejects an event ID already owned by another branch", async () => {
+
+    const event = createEvent();
+
+    const otherBranchId =
+        "cdaa44df-ab43-4d85-8c4a-8ea1ef048e82";
+
+    const originalEvent: SyncPushEvent = {
+        ...event,
+
+        branchId: otherBranchId,
+
+        payload: {
+            ...event.payload,
+
+            branchId: otherBranchId,
+        },
+    };
+
+    repo.findPushInboxEventRepo
+        .mockResolvedValue(
+            createInboxFixture(originalEvent)
+        );
+
+    const ack =
+        await persistPushEvent(
+            BRANCH,
+            event
+        );
+
+    expect(ack).toMatchObject({
+        status: "REJECTED",
+
+        code: "EVENT_ID_CONFLICT",
+    });
+
+    expectNoPersistenceWrites();
+});
+
+
+it("rejects an event ID reused for another entity", async () => {
+
+    const originalEvent = createEvent();
+
+    const entityId =
+        "e12c7d3e-8231-4b39-8dc4-2ea32794e381";
+
+    const modifiedEvent: SyncPushEvent = {
+        ...originalEvent,
+
+        entityId,
+
+        payload: {
+            ...originalEvent.payload,
+
+            id: entityId,
+        },
+    };
+
+    repo.findPushInboxEventRepo
+        .mockResolvedValue(
+            createInboxFixture(originalEvent)
+        );
+
+    const ack =
+        await persistPushEvent(
+            BRANCH,
+            modifiedEvent
+        );
+
+    expect(ack).toMatchObject({
+        status: "REJECTED",
+
+        code: "EVENT_ID_CONFLICT",
+    });
+
+    expectNoPersistenceWrites();
+});
+
+
+it("rejects an event ID reused for another operation", async () => {
+
+    const originalEvent = createEvent();
+
+    const modifiedEvent = createUpdateEvent();
+
+    repo.findPushInboxEventRepo
+        .mockResolvedValue(
+            createInboxFixture(originalEvent)
+        );
+
+    const ack =
+        await persistPushEvent(
+            BRANCH,
+            modifiedEvent
+        );
+
+    expect(ack).toMatchObject({
+        status: "REJECTED",
+
+        code: "EVENT_ID_CONFLICT",
+    });
+
+    expectNoPersistenceWrites();
+});
+
+
+it("returns DUPLICATE even when the entity version has advanced", async () => {
+
+    const originalEvent = createEvent();
+
+    const currentRecord = {
+        ...createRecord(originalEvent),
+
+        version: 5,
+    };
+
+    repo.findPushInboxEventRepo
+        .mockResolvedValue(
+            createInboxFixture(originalEvent)
+        );
+
+    repo.findPushBusinessRecordRepo
+        .mockResolvedValue(currentRecord);
+
+    const ack =
+        await persistPushEvent(
+            BRANCH,
+            originalEvent
+        );
+
+    expect(ack.status)
+        .toBe("DUPLICATE");
+
+    expect(
+        repo.findPushBusinessRecordRepo
+    ).not.toHaveBeenCalled();
+
+    expectNoPersistenceWrites();
+});
 });

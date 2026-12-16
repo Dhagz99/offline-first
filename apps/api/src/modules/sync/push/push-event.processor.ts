@@ -29,7 +29,7 @@ export function processPushEvent(
 
                 message:
                     "Central event persistence is not yet available",
-            }
+            }  
         )
     );
-}
+} 

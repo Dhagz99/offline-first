@@ -1,3 +1,4 @@
+import { SyncPushEvent } from "@repo/shared";
 import type {
     Prisma,
     BusinessRecord,
@@ -13,6 +14,8 @@ import type {
     PushBusinessRecordReferenceLookup,
     CreatePushInboxEventInput,
 } from "./push-repository.types";
+import { mapBusinessRecordPayload } from "@/modules/business-record/business-record.mapper";
+import { allocateNextVersion } from "../change-log/change-log.repository";
 
 /* ==========================================
    FIND EXISTING INBOX EVENT
@@ -301,6 +304,99 @@ export async function createPushInboxEventRepo(
             operation: event.operation,
 
             payloadHash,
+        },
+    });
+}
+
+
+/* ==========================================
+   CREATE CENTRAL PUSH CHANGE LOG
+========================================== */
+
+export async function createPushChangeLogRepo(
+    tx: Prisma.TransactionClient,
+
+    event: SyncPushEvent,
+
+    record: BusinessRecord
+) {
+
+    /* ==========================================
+       VERIFY PERSISTED RECORD
+    ========================================== */
+
+    if (
+        record.id.toLowerCase() !==
+            event.entityId.toLowerCase() ||
+
+        record.branchId.toLowerCase() !==
+            event.branchId.toLowerCase() ||
+
+        record.version !==
+            event.payload.version
+    ) {
+        throw new Error(
+            "Persisted business record does not match synchronization event"
+        );
+    }
+
+    /* ==========================================
+       MAP DATABASE RECORD
+    ========================================== */
+
+    const payload =
+        mapBusinessRecordPayload(record);
+
+    /* ==========================================
+       ALLOCATE GLOBAL VERSION
+    ========================================== */
+
+    const version =
+        await allocateNextVersion(tx);
+
+    /* ==========================================
+       INSERT CENTRAL CHANGE LOG
+    ========================================== */
+
+    return tx.syncChangeLog.create({
+        data: {
+            version,
+
+            eventId: event.eventId,
+
+            branchId: record.branchId,
+
+            entityType: event.entityType,
+
+            entityId: record.id,
+
+            operation: event.operation,
+
+            payload,
+
+            schemaVersion:
+                event.schemaVersion,
+
+            entityVersion:
+                record.version,
+        },
+
+        select: {
+            version: true,
+
+            eventId: true,
+
+            branchId: true,
+
+            entityType: true,
+
+            entityId: true,
+
+            operation: true,
+
+            entityVersion: true,
+
+            createdAt: true,
         },
     });
 }

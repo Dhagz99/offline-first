@@ -11,25 +11,57 @@ import {
     createRetryableAck,
 } from "./push-response.builder";
 
+import {
+    persistPushEvent,
+} from "./push-persistence.service";
+
 /* ==========================================
-   PROCESS PUSH EVENT
+   PROCESS CENTRAL PUSH EVENT
 ========================================== */
 
-export function processPushEvent(
-    _branch: AuthenticatedBranch,
+export async function processPushEvent(
+    branch: AuthenticatedBranch,
 
     event: SyncPushEvent
 ): Promise<SyncPushAck> {
 
-    return Promise.resolve(
-        createRetryableAck(
+    try {
+
+        return await persistPushEvent(
+            branch,
+
+            event
+        );
+
+    } catch (error) {
+
+        // Do not expose raw database errors
+        // or credentials to the branch.
+
+        console.error(
+            "[SYNC PUSH] Transaction failed",
+            {
+                eventId: event.eventId,
+
+                entityId: event.entityId,
+
+                branchId: branch.id,
+
+                errorType:
+                    error instanceof Error
+                        ? error.name
+                        : "UnknownError",
+            }
+        );
+
+        return createRetryableAck(
             event,
             {
-                code: "DEPENDENCY_NOT_READY",
+                code: "TRANSACTION_FAILED",
 
                 message:
-                    "Central event persistence is not yet available",
-            }  
-        )
-    );
-} 
+                    "Central synchronization transaction failed. Retry the event later.",
+            }
+        );
+    }
+}

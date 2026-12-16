@@ -7,6 +7,7 @@ import {
 } from "vitest";
 
 import type {
+    BusinessRecord,
     Prisma,
 } from "../../../../../generated/prisma/client";
 
@@ -30,6 +31,7 @@ import {
     updatePushBusinessRecordRepo,
     deletePushBusinessRecordRepo,
     createPushInboxEventRepo,
+    createPushChangeLogRepo,
 } from "../push.repository";
 
 /* ==========================================
@@ -682,4 +684,100 @@ describe("Central push repository", () => {
             "Database unavailable"
         );
     });
+
+    it("preserves the original event ID and persisted entity version in the change log", async () => {
+
+    const event = createEvent();
+
+    const record = {
+        ...event.payload,
+
+        amount: {
+            toFixed: () => "1500.00",
+        },
+
+        createdAt:
+            new Date(CREATED_AT),
+
+        updatedAt:
+            new Date(CREATED_AT),
+
+        deletedAt: null,
+    } as unknown as BusinessRecord;
+
+    const syncVersionCounter = {
+        update: vi.fn().mockResolvedValue({
+            lastVersion: 100n,
+        }),
+    };
+
+    const syncChangeLog = {
+        create: vi.fn().mockResolvedValue({
+            version: 100n,
+
+            eventId: EVENT_ID,
+
+            entityVersion: 1,
+        }),
+    };
+
+    const tx = {
+        syncVersionCounter,
+
+        syncChangeLog,
+    } as unknown as Prisma.TransactionClient;
+
+    await createPushChangeLogRepo(
+        tx,
+
+        event,
+
+        record
+    );
+
+    expect(
+        syncVersionCounter.update
+    ).toHaveBeenCalledWith({
+        where: {
+            id: 1,
+        },
+
+        data: {
+            lastVersion: {
+                increment: 1n,
+            },
+        },
+
+        select: {
+            lastVersion: true,
+        },
+    });
+
+    expect(
+        syncChangeLog.create
+    ).toHaveBeenCalledWith(
+        expect.objectContaining({
+            data: {
+                version: 100n,
+
+                eventId: EVENT_ID,
+
+                branchId: BRANCH_ID,
+
+                entityType:
+                    "BUSINESS_RECORD",
+
+                entityId: ENTITY_ID,
+
+                operation: "CREATE",
+
+                payload: event.payload,
+
+                schemaVersion: 1,
+
+                entityVersion: 1,
+            },
+        })
+    );
+});
 });

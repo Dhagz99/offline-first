@@ -45,6 +45,39 @@ vi.mock("@/config/env", () => ({
     },
 }));
 
+vi.mock("../push-event.processor", async () => {
+
+    const {
+        createRetryableAck,
+    } = await import(
+        "../push-response.builder"
+    );
+
+    return {
+        processPushEvent: vi.fn(
+            (
+                _branch: AuthenticatedBranch,
+
+                event: SyncPushEvent
+            ) => {
+
+                return Promise.resolve(
+                    createRetryableAck(
+                        event,
+                        {
+                            code:
+                                "DEPENDENCY_NOT_READY",
+
+                            message:
+                                "Mocked event processor",
+                        }
+                    )
+                );
+            }
+        ),
+    };
+});
+
 /* ==========================================
    TEST CONSTANTS
 ========================================== */

@@ -118,19 +118,24 @@ export async function pullChangesRepo(
 
             const records =
                 await tx.syncChangeLog.findMany({
-                    where: {
+                  where: {
+                    branchId: input.branchId,
 
-                        // Never accept branchId
-                        // directly from the client.
-
-                        branchId: input.branchId,
-
-                        version: {
-                            gt: input.afterVersion,
-
-                            lte: latestVersion,
-                        },
+                    // This pull stream currently supports
+                    // branch configuration and user access only.
+                    entityType: {
+                        in: [
+                            "USER_ACCESS",
+                            "BRANCH",
+                        ],
                     },
+
+                    version: {
+                        gt: input.afterVersion,
+
+                        lte: latestVersion,
+                    },
+                },
 
                     orderBy: {
                         version: "asc",

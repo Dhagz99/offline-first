@@ -11,37 +11,56 @@ import {
 import {
     testConnectionController,
 } from "./sync.controller";
-import { getProvisioningSnapshotController } from "./provisioning/provisioning.controller";
-import { pullChangesController } from "./pull/pull.controller";
-import { saveHeartbeatController } from "./hearbeat/heartbeat.controller";
+
+import {
+    getProvisioningSnapshotController,
+} from "./provisioning/provisioning.controller";
+
+import {
+    pullChangesController,
+} from "./pull/pull.controller";
+
+import {
+    saveHeartbeatController,
+} from "./hearbeat/heartbeat.controller";
+
+import {
+    pushChangesController,
+} from "./push/push.controller";
 
 const router = Router();
 
-/* =====================
-   CENTRAL SYNC ROUTES
-===================== */
+/* ==========================================
+   CENTRAL SYNC MIDDLEWARE
+========================================== */
 
 router.use(centralOnly);
 
 router.use(branchAuthMiddleware);
 
+/* ==========================================
+   CONNECTION TEST
+========================================== */
+
 router.get(
     "/connection",
+
     testConnectionController
 );
 
-/* =========================
+/* ==========================================
    INITIAL PROVISIONING
-========================= */
+========================================== */
 
 router.get(
     "/provision",
+
     getProvisioningSnapshotController
 );
 
-/* =========================
+/* ==========================================
    PULL SYNCHRONIZATION EVENTS
-========================= */
+========================================== */
 
 router.get(
     "/pull",
@@ -49,13 +68,24 @@ router.get(
     pullChangesController
 );
 
-/* =====================
-   BRANCH HEARTBEAT
-===================== */
+/* ==========================================
+   PUSH SYNCHRONIZATION EVENTS
+========================================== */
 
 router.post(
-  "/heartbeat",
-  saveHeartbeatController
+    "/push",
+
+    pushChangesController
+);
+
+/* ==========================================
+   BRANCH HEARTBEAT
+========================================== */
+
+router.post(
+    "/heartbeat",
+
+    saveHeartbeatController
 );
 
 export default router;

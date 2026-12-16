@@ -1,0 +1,306 @@
+import type {
+    Prisma,
+    BusinessRecord,
+    SyncInbox,
+    SyncConflict,
+} from "../../../../generated/prisma/client";
+
+import type {
+    CreatePushBusinessRecordEvent,
+    UpdatePushBusinessRecordEvent,
+    DeletePushBusinessRecordEvent,
+    PushBusinessRecordLookup,
+    PushBusinessRecordReferenceLookup,
+    CreatePushInboxEventInput,
+} from "./push-repository.types";
+
+/* ==========================================
+   FIND EXISTING INBOX EVENT
+========================================== */
+
+export async function findPushInboxEventRepo(
+    tx: Prisma.TransactionClient,
+
+    eventId: string
+): Promise<SyncInbox | null> {
+
+    return tx.syncInbox.findUnique({
+        where: {
+            id: eventId,
+        },
+    });
+}
+
+/* ==========================================
+   FIND BRANCH-OWNED BUSINESS RECORD
+========================================== */
+
+export async function findPushBusinessRecordRepo(
+    tx: Prisma.TransactionClient,
+
+    input: PushBusinessRecordLookup
+): Promise<BusinessRecord | null> {
+
+    return tx.businessRecord.findFirst({
+        where: {
+            id: input.entityId,
+
+            branchId: input.branchId,
+        },
+    });
+}
+
+/* ==========================================
+   FIND GLOBAL BUSINESS RECORD IDENTITY
+========================================== */
+
+export async function findPushBusinessRecordIdentityRepo(
+    tx: Prisma.TransactionClient,
+
+    entityId: string
+): Promise<{
+    id: string;
+    branchId: string;
+} | null> {
+
+    return tx.businessRecord.findUnique({
+        where: {
+            id: entityId,
+        },
+
+        select: {
+            id: true,
+
+            branchId: true,
+        },
+    });
+}
+
+/* ==========================================
+   FIND BUSINESS RECORD BY REFERENCE
+========================================== */
+
+export async function findPushBusinessRecordByReferenceRepo(
+    tx: Prisma.TransactionClient,
+
+    input: PushBusinessRecordReferenceLookup
+): Promise<BusinessRecord | null> {
+
+    return tx.businessRecord.findUnique({
+        where: {
+            branchId_referenceNumber: {
+                branchId:
+                    input.branchId,
+
+                referenceNumber:
+                    input.referenceNumber,
+            },
+        },
+    });
+}
+
+/* ==========================================
+   FIND EXISTING SYNCHRONIZATION CONFLICT
+========================================== */
+
+export async function findPushConflictRepo(
+    tx: Prisma.TransactionClient,
+
+    eventId: string
+): Promise<SyncConflict | null> {
+
+    return tx.syncConflict.findUnique({
+        where: {
+            eventId,
+        },
+    });
+}
+
+/* ==========================================
+   CREATE CENTRAL BUSINESS RECORD
+========================================== */
+
+export async function createPushBusinessRecordRepo(
+    tx: Prisma.TransactionClient,
+
+    event: CreatePushBusinessRecordEvent
+): Promise<BusinessRecord> {
+
+    const payload = event.payload;
+
+    return tx.businessRecord.create({
+        data: {
+            id: event.entityId,
+
+            branchId: event.branchId,
+
+            referenceNumber:
+                payload.referenceNumber,
+
+            description:
+                payload.description,
+
+            amount:
+                payload.amount,
+
+            version:
+                payload.version,
+
+            isDeleted: false,
+
+            deletedAt: null,
+
+            createdAt:
+                new Date(payload.createdAt),
+
+            updatedAt:
+                new Date(payload.updatedAt),
+        },
+    });
+}
+
+/* ==========================================
+   UPDATE CENTRAL BUSINESS RECORD
+========================================== */
+
+export async function updatePushBusinessRecordRepo(
+    tx: Prisma.TransactionClient,
+
+    event: UpdatePushBusinessRecordEvent
+): Promise<BusinessRecord | null> {
+
+    const payload = event.payload;
+
+    const result =
+        await tx.businessRecord.updateMany({
+            where: {
+                id: event.entityId,
+
+                branchId: event.branchId,
+
+                version: event.baseVersion,
+
+                isDeleted: false,
+            },
+
+            data: {
+                referenceNumber:
+                    payload.referenceNumber,
+
+                description:
+                    payload.description,
+
+                amount:
+                    payload.amount,
+
+                version:
+                    payload.version,
+
+                updatedAt:
+                    new Date(payload.updatedAt),
+            },
+        });
+
+    if (result.count !== 1) {
+        return null;
+    }
+
+    return findPushBusinessRecordRepo(
+        tx,
+        {
+            branchId: event.branchId,
+
+            entityId: event.entityId,
+        }
+    );
+}
+
+/* ==========================================
+   SOFT DELETE CENTRAL BUSINESS RECORD
+========================================== */
+
+export async function deletePushBusinessRecordRepo(
+    tx: Prisma.TransactionClient,
+
+    event: DeletePushBusinessRecordEvent
+): Promise<BusinessRecord | null> {
+
+    const payload = event.payload;
+
+    if (!payload.deletedAt) {
+        throw new Error(
+            "DELETE synchronization event requires deletedAt"
+        );
+    }
+
+    const result =
+        await tx.businessRecord.updateMany({
+            where: {
+                id: event.entityId,
+
+                branchId: event.branchId,
+
+                version: event.baseVersion,
+
+                isDeleted: false,
+            },
+
+            data: {
+                isDeleted: true,
+
+                deletedAt:
+                    new Date(payload.deletedAt),
+
+                version:
+                    payload.version,
+
+                updatedAt:
+                    new Date(payload.updatedAt),
+            },
+        });
+
+    if (result.count !== 1) {
+        return null;
+    }
+
+    return findPushBusinessRecordRepo(
+        tx,
+        {
+            branchId: event.branchId,
+
+            entityId: event.entityId,
+        }
+    );
+}
+
+/* ==========================================
+   CREATE SYNCHRONIZATION INBOX EVENT
+========================================== */
+
+export async function createPushInboxEventRepo(
+    tx: Prisma.TransactionClient,
+
+    input: CreatePushInboxEventInput
+): Promise<SyncInbox> {
+
+    const {
+        event,
+        payloadHash,
+    } = input;
+
+    return tx.syncInbox.create({
+        data: {
+            id: event.eventId,
+
+            branchId: event.branchId,
+
+            entityType: event.entityType,
+
+            entityId: event.entityId,
+
+            operation: event.operation,
+
+            payloadHash,
+        },
+    });
+}

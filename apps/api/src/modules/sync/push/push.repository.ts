@@ -13,6 +13,7 @@ import type {
     PushBusinessRecordLookup,
     PushBusinessRecordReferenceLookup,
     CreatePushInboxEventInput,
+    CreatePushConflictInput,
 } from "./push-repository.types";
 import { mapBusinessRecordPayload } from "@/modules/business-record/business-record.mapper";
 import { allocateNextVersion } from "../change-log/change-log.repository";
@@ -115,6 +116,175 @@ export async function findPushConflictRepo(
     return tx.syncConflict.findUnique({
         where: {
             eventId,
+        },
+    });
+}
+
+/* ==========================================
+   CREATE CENTRAL SYNCHRONIZATION CONFLICT
+========================================== */
+
+export async function createPushConflictRepo(
+
+    tx: Prisma.TransactionClient,
+
+    input: CreatePushConflictInput
+
+): Promise<SyncConflict> {
+
+    const {
+        event,
+
+        payloadHash,
+
+        decision,
+
+        centralRecord,
+    } = input;
+
+    /* ==========================================
+       VERIFY EVENT HASH FORMAT
+    ========================================== */
+
+    if (!/^[a-f0-9]{64}$/.test(payloadHash)) {
+
+        throw new Error(
+            "Invalid synchronization event payload hash"
+        );
+    }
+
+    /* ==========================================
+       VERIFY BRANCH OWNERSHIP
+    ========================================== */
+
+    if (
+        centralRecord.branchId.toLowerCase() !==
+        event.branchId.toLowerCase()
+    ) {
+
+        throw new Error(
+            "Conflict record does not belong to the event branch"
+        );
+    }
+
+    /* ==========================================
+       VERIFY CONFLICT RECORD IDENTITY
+    ========================================== */
+
+    if (
+        centralRecord.id.toLowerCase() !==
+        decision.conflictingRecordId.toLowerCase()
+    ) {
+
+        throw new Error(
+            "Conflict record does not match the classification decision"
+        );
+    }
+
+    /* ==========================================
+       VERIFY CONFLICT RECORD VERSION
+    ========================================== */
+
+    if (
+        centralRecord.version !==
+        decision.centralVersion
+    ) {
+
+        throw new Error(
+            "Conflict record version does not match the classification decision"
+        );
+    }
+
+    /* ==========================================
+       VERIFY CONFLICT TARGET
+    ========================================== */
+
+    const isSameEntity =
+
+        centralRecord.id.toLowerCase() ===
+        event.entityId.toLowerCase();
+
+    if (decision.code === "REFERENCE_CONFLICT") {
+
+        if (isSameEntity) {
+
+            throw new Error(
+                "Reference conflict must belong to another business record"
+            );
+        }
+
+        if (
+            centralRecord.referenceNumber !==
+            event.payload.referenceNumber
+        ) {
+
+            throw new Error(
+                "Conflict record reference does not match the incoming reference"
+            );
+        }
+
+    } else {
+
+        if (!isSameEntity) {
+
+            throw new Error(
+                "Conflict record does not match the event entity"
+            );
+        }
+    }
+
+    /* ==========================================
+       MAP CENTRAL RECORD SNAPSHOT
+    ========================================== */
+
+    const centralPayload =
+        mapBusinessRecordPayload(
+            centralRecord
+        );
+
+    /* ==========================================
+       PERSIST SYNCHRONIZATION CONFLICT
+    ========================================== */
+
+    return tx.syncConflict.create({
+
+        data: {
+
+            eventId:
+                event.eventId,
+
+            branchId:
+                event.branchId,
+
+            entityType:
+                event.entityType,
+
+            entityId:
+                event.entityId,
+
+            operation:
+                event.operation,
+
+            payloadHash,
+
+            code:
+                decision.code,
+
+            localPayload:
+                event.payload,
+
+            centralPayload,
+
+            localVersion:
+                event.payload.version,
+
+            centralVersion:
+                centralRecord.version,
+
+            reason:
+                decision.message,
+
+            status: "PENDING",
         },
     });
 }

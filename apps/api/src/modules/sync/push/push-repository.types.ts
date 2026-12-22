@@ -2,6 +2,14 @@ import type {
     SyncPushEvent,
 } from "@repo/shared";
 
+import type {
+    BusinessRecord,
+} from "../../../../generated/prisma/client";
+
+import type {
+    PushConflictDecision,
+} from "./push-conflict.types";
+
 /* ==========================================
    PUSH EVENT OPERATION TYPES
 ========================================== */
@@ -32,6 +40,7 @@ export type DeletePushBusinessRecordEvent =
 ========================================== */
 
 export interface PushBusinessRecordLookup {
+
     branchId: string;
 
     entityId: string;
@@ -42,6 +51,7 @@ export interface PushBusinessRecordLookup {
 ========================================== */
 
 export interface PushBusinessRecordReferenceLookup {
+
     branchId: string;
 
     referenceNumber: string;
@@ -52,7 +62,23 @@ export interface PushBusinessRecordReferenceLookup {
 ========================================== */
 
 export interface CreatePushInboxEventInput {
+
     event: SyncPushEvent;
 
     payloadHash: string;
+}
+
+/* ==========================================
+   CREATE SYNCHRONIZATION CONFLICT
+========================================== */
+
+export interface CreatePushConflictInput {
+
+    event: SyncPushEvent;
+
+    payloadHash: string;
+
+    decision: PushConflictDecision;
+
+    centralRecord: BusinessRecord;
 }

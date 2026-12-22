@@ -6,9 +6,7 @@ import {
     vi,
 } from "vitest";
 
-import {
-    randomUUID,
-} from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import {
     SYNC_PUSH_SCHEMA_VERSION,
@@ -17,6 +15,8 @@ import {
 
     type SyncPushEvent,
     type SyncPushRequest,
+    type SyncPushAck,
+    type SyncPushConflictAck,
 } from "@repo/shared";
 
 import type {
@@ -27,13 +27,23 @@ import {
     ErrorCodes,
 } from "@/errors/error-codes";
 
-import {
-    env,
-} from "@/config/env";
+import { env } from "@/config/env";
 
 import {
     pushChangesService,
 } from "../push.service";
+
+import {
+    processPushEvent,
+} from "../push-event.processor";
+
+import {
+    createAppliedAck,
+    createDuplicateAck,
+    createConflictAck,
+    createRejectedAck,
+    createRetryableAck,
+} from "../push-response.builder";
 
 /* ==========================================
    MOCK ENVIRONMENT
@@ -45,38 +55,19 @@ vi.mock("@/config/env", () => ({
     },
 }));
 
-vi.mock("../push-event.processor", async () => {
+/* ==========================================
+   MOCK EVENT PROCESSOR
+========================================== */
 
-    const {
-        createRetryableAck,
-    } = await import(
-        "../push-response.builder"
-    );
+vi.mock(
+    "../push-event.processor",
+    () => ({
+        processPushEvent: vi.fn(),
+    })
+);
 
-    return {
-        processPushEvent: vi.fn(
-            (
-                _branch: AuthenticatedBranch,
-
-                event: SyncPushEvent
-            ) => {
-
-                return Promise.resolve(
-                    createRetryableAck(
-                        event,
-                        {
-                            code:
-                                "DEPENDENCY_NOT_READY",
-
-                            message:
-                                "Mocked event processor",
-                        }
-                    )
-                );
-            }
-        ),
-    };
-});
+const processor =
+    vi.mocked(processPushEvent);
 
 /* ==========================================
    TEST CONSTANTS
@@ -170,17 +161,94 @@ function createRequest(
 }
 
 /* ==========================================
+   CONFLICT ACKNOWLEDGMENT FIXTURE
+========================================== */
+
+function createConflictFixture(
+    event: SyncPushEvent,
+
+    code: SyncPushConflictAck["code"] =
+        "VERSION_CONFLICT",
+
+    centralVersion = 3
+
+): SyncPushConflictAck {
+
+    const messages: Record<
+        SyncPushConflictAck["code"],
+        string
+    > = {
+        VERSION_CONFLICT:
+            "Incoming event is based on an outdated business record version",
+
+        REFERENCE_CONFLICT:
+            "Reference number belongs to another business record",
+
+        ENTITY_ALREADY_EXISTS:
+            "Business record already exists",
+
+        ENTITY_DELETED:
+            "Business record has already been deleted",
+    };
+
+    return createConflictAck(
+        event,
+        {
+            conflictId:
+                randomUUID(),
+
+            centralVersion,
+
+            code,
+
+            message:
+                messages[code],
+        }
+    );
+}
+
+/* ==========================================
+   GLOBAL TEST SETUP
+
+   Applies to both test groups.
+========================================== */
+
+beforeEach(() => {
+
+    vi.resetAllMocks();
+
+    env.APP_MODE = "CENTRAL";
+
+    /*
+     * Preserve the default behavior required
+     * by the original 14 service tests.
+     */
+
+    processor.mockImplementation(
+        async (_branch, event) => {
+
+            return createRetryableAck(
+                event,
+                {
+                    code:
+                        "DEPENDENCY_NOT_READY",
+
+                    message:
+                        "Mocked event processor",
+                }
+            );
+        }
+    );
+});
+
+/* ==========================================
    CENTRAL PUSH SERVICE TESTS
 ========================================== */
 
 describe("Central push service", () => {
 
-    beforeEach(() => {
-        env.APP_MODE = "CENTRAL";
-    });
-
     /* ==========================================
-       APPLICATION MODE
+       1. APPLICATION MODE
     ========================================== */
 
     it("rejects requests in BRANCH mode", async () => {
@@ -198,10 +266,13 @@ describe("Central push service", () => {
             code:
                 ErrorCodes.CENTRAL_MODE_REQUIRED,
         });
+
+        expect(processor)
+            .not.toHaveBeenCalled();
     });
 
     /* ==========================================
-       AUTHENTICATION
+       2. AUTHENTICATION
     ========================================== */
 
     it("rejects unauthenticated requests", async () => {
@@ -217,7 +288,14 @@ describe("Central push service", () => {
             code:
                 ErrorCodes.INVALID_BRANCH_CREDENTIAL,
         });
+
+        expect(processor)
+            .not.toHaveBeenCalled();
     });
+
+    /* ==========================================
+       3. BRANCH AUTHORIZATION
+    ========================================== */
 
     it("rejects requests from another branch", async () => {
 
@@ -238,10 +316,13 @@ describe("Central push service", () => {
             code:
                 ErrorCodes.BRANCH_ACCESS_DENIED,
         });
+
+        expect(processor)
+            .not.toHaveBeenCalled();
     });
 
     /* ==========================================
-       REQUEST VALIDATION
+       4. INVALID REQUEST BODY
     ========================================== */
 
     it("rejects invalid request bodies", async () => {
@@ -257,7 +338,14 @@ describe("Central push service", () => {
             code:
                 ErrorCodes.VALIDATION_ERROR,
         });
+
+        expect(processor)
+            .not.toHaveBeenCalled();
     });
+
+    /* ==========================================
+       5. EMPTY EVENT BATCH
+    ========================================== */
 
     it("rejects empty event batches", async () => {
 
@@ -272,7 +360,14 @@ describe("Central push service", () => {
             code:
                 ErrorCodes.VALIDATION_ERROR,
         });
+
+        expect(processor)
+            .not.toHaveBeenCalled();
     });
+
+    /* ==========================================
+       6. OVERSIZED EVENT BATCH
+    ========================================== */
 
     it("rejects oversized event batches", async () => {
 
@@ -289,10 +384,13 @@ describe("Central push service", () => {
             code:
                 ErrorCodes.VALIDATION_ERROR,
         });
+
+        expect(processor)
+            .not.toHaveBeenCalled();
     });
 
     /* ==========================================
-       EVENT PROCESSING
+       7. SINGLE EVENT PROCESSING
     ========================================== */
 
     it("processes a valid single event", async () => {
@@ -328,7 +426,17 @@ describe("Central push service", () => {
                 code:
                     "DEPENDENCY_NOT_READY",
             });
+
+        expect(processor)
+            .toHaveBeenCalledExactlyOnceWith(
+                BRANCH,
+                request.events[0]!
+            );
     });
+
+    /* ==========================================
+       8. MULTIPLE EVENT PROCESSING
+    ========================================== */
 
     it("processes multiple events", async () => {
 
@@ -348,7 +456,14 @@ describe("Central push service", () => {
             expect(acknowledgment.status)
                 .toBe("RETRYABLE_ERROR");
         }
+
+        expect(processor)
+            .toHaveBeenCalledTimes(5);
     });
+
+    /* ==========================================
+       9. MAXIMUM BATCH SIZE
+    ========================================== */
 
     it("supports the maximum batch size", async () => {
 
@@ -364,10 +479,15 @@ describe("Central push service", () => {
             .toHaveLength(
                 SYNC_PUSH_MAX_BATCH_SIZE
             );
+
+        expect(processor)
+            .toHaveBeenCalledTimes(
+                SYNC_PUSH_MAX_BATCH_SIZE
+            );
     });
 
     /* ==========================================
-       RESPONSE INTEGRITY
+       10. EVENT ORDER
     ========================================== */
 
     it("preserves the submitted event order", async () => {
@@ -389,7 +509,23 @@ describe("Central push service", () => {
                 (event) => event.eventId
             )
         );
+
+        request.events.forEach(
+            (event, index) => {
+
+                expect(processor)
+                    .toHaveBeenNthCalledWith(
+                        index + 1,
+                        BRANCH,
+                        event
+                    );
+            }
+        );
     });
+
+    /* ==========================================
+       11. RESPONSE SUMMARY
+    ========================================== */
 
     it("generates an accurate summary", async () => {
 
@@ -415,6 +551,10 @@ describe("Central push service", () => {
             });
     });
 
+    /* ==========================================
+       12. RESPONSE SCHEMA
+    ========================================== */
+
     it("passes the shared response schema", async () => {
 
         const response =
@@ -429,6 +569,10 @@ describe("Central push service", () => {
                 .success
         ).toBe(true);
     });
+
+    /* ==========================================
+       13. REQUEST IMMUTABILITY
+    ========================================== */
 
     it("does not mutate the original request", async () => {
 
@@ -445,6 +589,10 @@ describe("Central push service", () => {
         expect(request)
             .toEqual(original);
     });
+
+    /* ==========================================
+       14. PREVENT FALSE SUCCESS
+    ========================================== */
 
     it("does not acknowledge unpersisted events as applied", async () => {
 
@@ -463,4 +611,577 @@ describe("Central push service", () => {
         expect(response.summary.retryable)
             .toBe(3);
     });
+});
+
+/* ==========================================
+   CONFLICT ACKNOWLEDGMENT HANDLING
+========================================== */
+
+describe("Conflict acknowledgment handling", () => {
+
+    /* ==========================================
+       15. SINGLE CONFLICT RESPONSE
+    ========================================== */
+
+    it(
+        "preserves a single conflict acknowledgment and summary",
+        async () => {
+
+            const request =
+                createRequest();
+
+            const event =
+                request.events[0]!;
+
+            const conflict =
+                createConflictFixture(
+                    event
+                );
+
+            processor.mockResolvedValue(
+                conflict
+            );
+
+            const response =
+                await pushChangesService(
+                    BRANCH,
+                    request
+                );
+
+            expect(response.branchId)
+                .toBe(BRANCH_ID);
+
+            expect(response.acknowledgments)
+                .toEqual([conflict]);
+
+            expect(response.summary)
+                .toEqual({
+                    total: 1,
+
+                    applied: 0,
+
+                    duplicate: 0,
+
+                    conflict: 1,
+
+                    rejected: 0,
+
+                    retryable: 0,
+                });
+
+            expect(processor)
+                .toHaveBeenCalledExactlyOnceWith(
+                    BRANCH,
+                    event
+                );
+
+            expect(
+                syncPushResponseSchema
+                    .safeParse(response)
+                    .success
+            ).toBe(true);
+        }
+    );
+
+    /* ==========================================
+       16. MIXED ACKNOWLEDGMENT BATCH
+
+       APPLIED
+       CONFLICT
+       DUPLICATE
+       REJECTED
+       RETRYABLE_ERROR
+    ========================================== */
+
+    it(
+        "processes a mixed batch containing every acknowledgment status",
+        async () => {
+
+            const request =
+                createRequest(5);
+
+            const expectedAcks: SyncPushAck[] = [
+
+                createAppliedAck(
+                    request.events[0]!,
+                    1
+                ),
+
+                createConflictFixture(
+                    request.events[1]!,
+                    "REFERENCE_CONFLICT",
+                    5
+                ),
+
+                createDuplicateAck(
+                    request.events[2]!
+                ),
+
+                createRejectedAck(
+                    request.events[3]!,
+                    {
+                        code:
+                            "EVENT_ID_CONFLICT",
+
+                        message:
+                            "Synchronization event identity does not match",
+                    }
+                ),
+
+                createRetryableAck(
+                    request.events[4]!,
+                    {
+                        code:
+                            "DEPENDENCY_NOT_READY",
+
+                        message:
+                            "Required business record is not yet available",
+                    }
+                ),
+            ];
+
+            for (const ack of expectedAcks) {
+
+                processor.mockResolvedValueOnce(
+                    ack
+                );
+            }
+
+            const originalRequest =
+                structuredClone(request);
+
+            const response =
+                await pushChangesService(
+                    BRANCH,
+                    request
+                );
+
+            expect(response.acknowledgments)
+                .toEqual(expectedAcks);
+
+            expect(response.summary)
+                .toEqual({
+                    total: 5,
+
+                    applied: 1,
+
+                    duplicate: 1,
+
+                    conflict: 1,
+
+                    rejected: 1,
+
+                    retryable: 1,
+                });
+
+            expect(processor)
+                .toHaveBeenCalledTimes(5);
+
+            request.events.forEach(
+                (event, index) => {
+
+                    expect(processor)
+                        .toHaveBeenNthCalledWith(
+                            index + 1,
+                            BRANCH,
+                            event
+                        );
+                }
+            );
+
+            expect(request)
+                .toEqual(originalRequest);
+
+            expect(
+                syncPushResponseSchema
+                    .safeParse(response)
+                    .success
+            ).toBe(true);
+        }
+    );
+
+    /* ==========================================
+       17. CONTINUE AFTER CONFLICT
+    ========================================== */
+
+    it(
+        "continues processing independent events after a conflict",
+        async () => {
+
+            const request =
+                createRequest(3);
+
+            const firstEvent =
+                request.events[0]!;
+
+            const secondEvent =
+                request.events[1]!;
+
+            const thirdEvent =
+                request.events[2]!;
+
+            const conflict =
+                createConflictFixture(
+                    firstEvent,
+                    "ENTITY_ALREADY_EXISTS",
+                    1
+                );
+
+            const secondAck =
+                createAppliedAck(
+                    secondEvent,
+                    1
+                );
+
+            const thirdAck =
+                createAppliedAck(
+                    thirdEvent,
+                    1
+                );
+
+            processor
+                .mockResolvedValueOnce(
+                    conflict
+                )
+                .mockResolvedValueOnce(
+                    secondAck
+                )
+                .mockResolvedValueOnce(
+                    thirdAck
+                );
+
+            const response =
+                await pushChangesService(
+                    BRANCH,
+                    request
+                );
+
+            expect(response.acknowledgments)
+                .toEqual([
+                    conflict,
+                    secondAck,
+                    thirdAck,
+                ]);
+
+            expect(response.summary)
+                .toEqual({
+                    total: 3,
+
+                    applied: 2,
+
+                    duplicate: 0,
+
+                    conflict: 1,
+
+                    rejected: 0,
+
+                    retryable: 0,
+                });
+
+            expect(processor)
+                .toHaveBeenCalledTimes(3);
+
+            expect(processor)
+                .toHaveBeenNthCalledWith(
+                    1,
+                    BRANCH,
+                    firstEvent
+                );
+
+            expect(processor)
+                .toHaveBeenNthCalledWith(
+                    2,
+                    BRANCH,
+                    secondEvent
+                );
+
+            expect(processor)
+                .toHaveBeenNthCalledWith(
+                    3,
+                    BRANCH,
+                    thirdEvent
+                );
+        }
+    );
+
+    /* ==========================================
+       18. ALL SUPPORTED CONFLICT TYPES
+    ========================================== */
+
+    it(
+        "preserves every supported conflict code in the same batch",
+        async () => {
+
+            const request =
+                createRequest(4);
+
+            const conflicts = [
+
+                createConflictFixture(
+                    request.events[0]!,
+                    "VERSION_CONFLICT",
+                    3
+                ),
+
+                createConflictFixture(
+                    request.events[1]!,
+                    "REFERENCE_CONFLICT",
+                    5
+                ),
+
+                createConflictFixture(
+                    request.events[2]!,
+                    "ENTITY_ALREADY_EXISTS",
+                    1
+                ),
+
+                createConflictFixture(
+                    request.events[3]!,
+                    "ENTITY_DELETED",
+                    2
+                ),
+            ];
+
+            for (const conflict of conflicts) {
+
+                processor.mockResolvedValueOnce(
+                    conflict
+                );
+            }
+
+            const response =
+                await pushChangesService(
+                    BRANCH,
+                    request
+                );
+
+            expect(response.acknowledgments)
+                .toEqual(conflicts);
+
+            expect(response.summary)
+                .toEqual({
+                    total: 4,
+
+                    applied: 0,
+
+                    duplicate: 0,
+
+                    conflict: 4,
+
+                    rejected: 0,
+
+                    retryable: 0,
+                });
+
+            expect(processor)
+                .toHaveBeenCalledTimes(4);
+
+            expect(
+                syncPushResponseSchema
+                    .safeParse(response)
+                    .success
+            ).toBe(true);
+        }
+    );
+
+    /* ==========================================
+       19. REPEATED CONFLICT ACROSS REQUESTS
+    ========================================== */
+
+    it(
+        "preserves persisted conflict information across repeated push requests",
+        async () => {
+
+            const request =
+                createRequest();
+
+            const event =
+                request.events[0]!;
+
+            const conflict =
+                createConflictFixture(
+                    event,
+                    "VERSION_CONFLICT",
+                    3
+                );
+
+            const originalConflict =
+                structuredClone(conflict);
+
+            const originalRequest =
+                structuredClone(request);
+
+            processor.mockResolvedValue(
+                conflict
+            );
+
+            for (
+                let index = 0;
+                index < 5;
+                index++
+            ) {
+
+                const response =
+                    await pushChangesService(
+                        BRANCH,
+                        request
+                    );
+
+                expect(
+                    response.acknowledgments
+                ).toEqual([
+                    originalConflict,
+                ]);
+
+                expect(response.summary)
+                    .toEqual({
+                        total: 1,
+
+                        applied: 0,
+
+                        duplicate: 0,
+
+                        conflict: 1,
+
+                        rejected: 0,
+
+                        retryable: 0,
+                    });
+
+                expect(
+                    syncPushResponseSchema
+                        .safeParse(response)
+                        .success
+                ).toBe(true);
+            }
+
+            expect(processor)
+                .toHaveBeenCalledTimes(5);
+
+            expect(conflict)
+                .toEqual(originalConflict);
+
+            expect(request)
+                .toEqual(originalRequest);
+        }
+    );
+
+    /* ==========================================
+       20. TRANSACTION FAILURE WITHIN BATCH
+    ========================================== */
+
+    it(
+        "continues processing after a retryable transaction failure",
+        async () => {
+
+            const request =
+                createRequest(3);
+
+            const firstEvent =
+                request.events[0]!;
+
+            const secondEvent =
+                request.events[1]!;
+
+            const thirdEvent =
+                request.events[2]!;
+
+            const failure =
+                createRetryableAck(
+                    firstEvent,
+                    {
+                        code:
+                            "TRANSACTION_FAILED",
+
+                        message:
+                            "Central synchronization transaction failed. Retry the event later.",
+                    }
+                );
+
+            const conflict =
+                createConflictFixture(
+                    secondEvent,
+                    "ENTITY_DELETED",
+                    2
+                );
+
+            const applied =
+                createAppliedAck(
+                    thirdEvent,
+                    1
+                );
+
+            processor
+                .mockResolvedValueOnce(
+                    failure
+                )
+                .mockResolvedValueOnce(
+                    conflict
+                )
+                .mockResolvedValueOnce(
+                    applied
+                );
+
+            const response =
+                await pushChangesService(
+                    BRANCH,
+                    request
+                );
+
+            expect(response.acknowledgments)
+                .toEqual([
+                    failure,
+                    conflict,
+                    applied,
+                ]);
+
+            expect(response.summary)
+                .toEqual({
+                    total: 3,
+
+                    applied: 1,
+
+                    duplicate: 0,
+
+                    conflict: 1,
+
+                    rejected: 0,
+
+                    retryable: 1,
+                });
+
+            expect(
+                response.acknowledgments[0]
+            ).not.toHaveProperty(
+                "appliedVersion"
+            );
+
+            expect(
+                response.acknowledgments[0]
+            ).not.toHaveProperty(
+                "conflictId"
+            );
+
+            expect(processor)
+                .toHaveBeenCalledTimes(3);
+
+            request.events.forEach(
+                (event, index) => {
+
+                    expect(processor)
+                        .toHaveBeenNthCalledWith(
+                            index + 1,
+                            BRANCH,
+                            event
+                        );
+                }
+            );
+
+            expect(
+                syncPushResponseSchema
+                    .safeParse(response)
+                    .success
+            ).toBe(true);
+        }
+    );
 });

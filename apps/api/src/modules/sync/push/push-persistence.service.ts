@@ -1,6 +1,5 @@
 import {
     syncPushEventSchema,
-
     type SyncPushEvent,
     type SyncPushAck,
 } from "@repo/shared";
@@ -8,6 +7,7 @@ import {
 import type {
     BusinessRecord,
     Prisma,
+    SyncConflict,
 } from "../../../../generated/prisma/client";
 
 import type {
@@ -57,56 +57,59 @@ import type {
 } from "./push-conflict.types";
 
 /* ==========================================
+   BUILD PERSISTED CONFLICT ACKNOWLEDGMENT
+========================================== */
+
+function createPersistedConflictAck(
+    event: SyncPushEvent,
+    conflict: SyncConflict
+): SyncPushAck {
+
+    return createConflictAck(
+        event,
+        {
+            conflictId: conflict.id,
+            centralVersion: conflict.centralVersion,
+            code: conflict.code,
+            message: conflict.reason,
+        }
+    );
+}
+
+/* ==========================================
    PERSIST CLASSIFIED SYNCHRONIZATION CONFLICT
 ========================================== */
 
 async function persistClassifiedConflict(
-
     tx: Prisma.TransactionClient,
-
     event: SyncPushEvent,
-
     payloadHash: string,
-
     decision: PushConflictDecision,
-
     centralRecord: BusinessRecord
-
 ): Promise<SyncPushAck> {
+
+    /* ==========================================
+       PERSIST CONFLICT INSIDE TRANSACTION
+    ========================================== */
 
     const conflict =
         await createPushConflictRepo(
-
             tx,
-
             {
                 event,
-
                 payloadHash,
-
                 decision,
-
                 centralRecord,
             }
         );
 
-    return createConflictAck(
+    /* ==========================================
+       BUILD ACKNOWLEDGMENT FROM PERSISTED DATA
+    ========================================== */
 
+    return createPersistedConflictAck(
         event,
-
-        {
-            conflictId:
-                conflict.id,
-
-            centralVersion:
-                conflict.centralVersion,
-
-            code:
-                conflict.code,
-
-            message:
-                conflict.reason,
-        }
+        conflict
     );
 }
 
@@ -115,13 +118,9 @@ async function persistClassifiedConflict(
 ========================================== */
 
 async function persistEvent(
-
     tx: Prisma.TransactionClient,
-
     event: SyncPushEvent,
-
     payloadHash: string
-
 ): Promise<SyncPushAck> {
 
     /* ==========================================
@@ -130,9 +129,7 @@ async function persistEvent(
 
     const existingInbox =
         await findPushInboxEventRepo(
-
             tx,
-
             event.eventId
         );
 
@@ -158,9 +155,7 @@ async function persistEvent(
         if (!isSameEvent) {
 
             return createRejectedAck(
-
                 event,
-
                 {
                     code: "EVENT_ID_CONFLICT",
 
@@ -175,20 +170,19 @@ async function persistEvent(
 
     /* ==========================================
        2. CHECK PREVIOUS CONFLICT
-
-       Full conflict acknowledgment replay
-       will be implemented in Phase 6.4.9.5.
     ========================================== */
 
     const existingConflict =
         await findPushConflictRepo(
-
             tx,
-
             event.eventId
         );
 
     if (existingConflict) {
+
+        /* ==========================================
+           2.1 VERIFY CONFLICT EVENT IDENTITY
+        ========================================== */
 
         const isSameEvent =
 
@@ -207,12 +201,14 @@ async function persistEvent(
             existingConflict.payloadHash ===
                 payloadHash;
 
+        /* ==========================================
+           2.2 REJECT MODIFIED EVENT ID REUSE
+        ========================================== */
+
         if (!isSameEvent) {
 
             return createRejectedAck(
-
                 event,
-
                 {
                     code: "EVENT_ID_CONFLICT",
 
@@ -222,16 +218,16 @@ async function persistEvent(
             );
         }
 
-        return createRetryableAck(
+        /* ==========================================
+           2.3 REPLAY ORIGINAL CONFLICT
 
+           Return persisted conflict information.
+           Do not reclassify or mutate the record.
+        ========================================== */
+
+        return createPersistedConflictAck(
             event,
-
-            {
-                code: "DEPENDENCY_NOT_READY",
-
-                message:
-                    "Existing synchronization conflict requires resolution",
-            }
+            existingConflict
         );
     }
 
@@ -241,28 +237,20 @@ async function persistEvent(
 
     const identity =
         await findPushBusinessRecordIdentityRepo(
-
             tx,
-
             event.entityId
         );
 
     if (
-
         identity &&
-
         identity.branchId.toLowerCase() !==
             event.branchId.toLowerCase()
-
     ) {
 
         return createRejectedAck(
-
             event,
-
             {
-                code:
-                    "ENTITY_OWNERSHIP_MISMATCH",
+                code: "ENTITY_OWNERSHIP_MISMATCH",
 
                 message:
                     "Business record ownership does not match",
@@ -276,15 +264,10 @@ async function persistEvent(
 
     const currentRecord =
         await findPushBusinessRecordRepo(
-
             tx,
-
             {
-                branchId:
-                    event.branchId,
-
-                entityId:
-                    event.entityId,
+                branchId: event.branchId,
+                entityId: event.entityId,
             }
         );
 
@@ -294,9 +277,7 @@ async function persistEvent(
 
     const operationDecision =
         classifyPushOperation({
-
             event,
-
             currentRecord,
         });
 
@@ -310,15 +291,10 @@ async function persistEvent(
     ) {
 
         return createRetryableAck(
-
             event,
-
             {
-                code:
-                    operationDecision.code,
-
-                message:
-                    operationDecision.message,
+                code: operationDecision.code,
+                message: operationDecision.message,
             }
         );
     }
@@ -340,15 +316,10 @@ async function persistEvent(
         }
 
         return persistClassifiedConflict(
-
             tx,
-
             event,
-
             payloadHash,
-
             operationDecision,
-
             currentRecord
         );
     }
@@ -367,18 +338,12 @@ async function persistEvent(
         }
 
         if (
-
             currentRecord.createdAt.getTime() !==
-                Date.parse(
-                    event.payload.createdAt
-                )
-
+            Date.parse(event.payload.createdAt)
         ) {
 
             return createRejectedAck(
-
                 event,
-
                 {
                     code: "INVALID_PAYLOAD",
 
@@ -397,12 +362,9 @@ async function persistEvent(
 
         const existingReference =
             await findPushBusinessRecordByReferenceRepo(
-
                 tx,
-
                 {
-                    branchId:
-                        event.branchId,
+                    branchId: event.branchId,
 
                     referenceNumber:
                         event.payload.referenceNumber,
@@ -411,11 +373,8 @@ async function persistEvent(
 
         const referenceDecision =
             classifyPushReference({
-
                 event,
-
                 currentRecord,
-
                 existingReference,
             });
 
@@ -436,15 +395,10 @@ async function persistEvent(
             }
 
             return persistClassifiedConflict(
-
                 tx,
-
                 event,
-
                 payloadHash,
-
                 referenceDecision,
-
                 existingReference
             );
         }
@@ -459,15 +413,10 @@ async function persistEvent(
         ) {
 
             return createRetryableAck(
-
                 event,
-
                 {
-                    code:
-                        referenceDecision.code,
-
-                    message:
-                        referenceDecision.message,
+                    code: referenceDecision.code,
+                    message: referenceDecision.message,
                 }
             );
         }
@@ -477,10 +426,13 @@ async function persistEvent(
        7. APPLY BUSINESS RECORD MUTATION
     ========================================== */
 
-    let persistedRecord:
-        BusinessRecord | null;
+    let persistedRecord: BusinessRecord | null;
 
     switch (event.operation) {
+
+        /* ==========================================
+           7.1 CREATE BUSINESS RECORD
+        ========================================== */
 
         case "CREATE": {
 
@@ -493,9 +445,7 @@ async function persistEvent(
 
             persistedRecord =
                 await createPushBusinessRecordRepo(
-
                     tx,
-
                     {
                         ...event,
 
@@ -508,6 +458,10 @@ async function persistEvent(
             break;
         }
 
+        /* ==========================================
+           7.2 UPDATE BUSINESS RECORD
+        ========================================== */
+
         case "UPDATE": {
 
             if (event.baseVersion === null) {
@@ -519,21 +473,22 @@ async function persistEvent(
 
             persistedRecord =
                 await updatePushBusinessRecordRepo(
-
                     tx,
-
                     {
                         ...event,
 
                         operation: "UPDATE",
 
-                        baseVersion:
-                            event.baseVersion,
+                        baseVersion: event.baseVersion,
                     }
                 );
 
             break;
         }
+
+        /* ==========================================
+           7.3 DELETE BUSINESS RECORD
+        ========================================== */
 
         case "DELETE": {
 
@@ -546,16 +501,13 @@ async function persistEvent(
 
             persistedRecord =
                 await deletePushBusinessRecordRepo(
-
                     tx,
-
                     {
                         ...event,
 
                         operation: "DELETE",
 
-                        baseVersion:
-                            event.baseVersion,
+                        baseVersion: event.baseVersion,
                     }
                 );
 
@@ -575,10 +527,8 @@ async function persistEvent(
     }
 
     if (
-
         persistedRecord.version !==
-            event.payload.version
-
+        event.payload.version
     ) {
 
         throw new Error(
@@ -591,12 +541,9 @@ async function persistEvent(
     ========================================== */
 
     await createPushInboxEventRepo(
-
         tx,
-
         {
             event,
-
             payloadHash,
         }
     );
@@ -606,11 +553,8 @@ async function persistEvent(
     ========================================== */
 
     await createPushChangeLogRepo(
-
         tx,
-
         event,
-
         persistedRecord
     );
 
@@ -619,9 +563,7 @@ async function persistEvent(
     ========================================== */
 
     return createAppliedAck(
-
         event,
-
         persistedRecord.version
     );
 }
@@ -631,11 +573,8 @@ async function persistEvent(
 ========================================== */
 
 export async function persistPushEvent(
-
     branch: AuthenticatedBranch,
-
     event: SyncPushEvent
-
 ): Promise<SyncPushAck> {
 
     /* ==========================================
@@ -643,16 +582,12 @@ export async function persistPushEvent(
     ========================================== */
 
     if (
-
         branch.id.toLowerCase() !==
-            event.branchId.toLowerCase()
-
+        event.branchId.toLowerCase()
     ) {
 
         return createRejectedAck(
-
             event,
-
             {
                 code: "BRANCH_ACCESS_DENIED",
 
@@ -672,9 +607,7 @@ export async function persistPushEvent(
     if (!validation.success) {
 
         return createRejectedAck(
-
             event,
-
             {
                 code: "INVALID_PAYLOAD",
 
@@ -683,6 +616,10 @@ export async function persistPushEvent(
             }
         );
     }
+
+    /* ==========================================
+       PREPARE VALIDATED EVENT AND PAYLOAD HASH
+    ========================================== */
 
     const validatedEvent =
         validation.data;
@@ -695,15 +632,11 @@ export async function persistPushEvent(
     ========================================== */
 
     return withChangeLogTransaction(
-
         async (tx) => {
 
             return persistEvent(
-
                 tx,
-
                 validatedEvent,
-
                 payloadHash
             );
         }

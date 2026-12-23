@@ -41,6 +41,16 @@ jobs:
 
     runs-on: ubuntu-latest
 
+    strategy:
+      fail-fast: false
+      matrix:  
+        include:
+          - image: offline-first-api
+            dockerfile: Dockerfile.api
+
+          - image: offline-first-web
+            dockerfile: Dockerfile.web
+
     steps:
 
       # ==========================================

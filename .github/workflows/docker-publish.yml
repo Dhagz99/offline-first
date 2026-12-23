@@ -43,7 +43,7 @@ jobs:
 
     strategy:
       fail-fast: false
-      matrix:
+      matrix:  
         include:
           - image: offline-first-api
             dockerfile: Dockerfile.api

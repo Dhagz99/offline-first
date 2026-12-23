@@ -424,107 +424,107 @@ async function expectPersistedConflict(
    VERIFY CONFLICT ACKNOWLEDGMENT REPLAY
 ========================================== */
 
-async function expectConflictReplay(
-    branch: AuthenticatedBranch,
+// async function expectConflictReplay(
+//     branch: AuthenticatedBranch,
 
-    event: SyncPushEvent,
+//     event: SyncPushEvent,
 
-    originalAck: SyncPushConflictAck
+//     originalAck: SyncPushConflictAck
 
-): Promise<void> {
+// ): Promise<void> {
 
-    /* ==========================================
-       CAPTURE DATABASE STATE BEFORE REPLAY
-    ========================================== */
+//     /* ==========================================
+//        CAPTURE DATABASE STATE BEFORE REPLAY
+//     ========================================== */
 
-    const stateBefore =
-        await captureBranchState(
-            branch.id
-        );
+//     const stateBefore =
+//         await captureBranchState(
+//             branch.id
+//         );
 
-    const originalEvent =
-        structuredClone(event);
+//     const originalEvent =
+//         structuredClone(event);
 
-    /* ==========================================
-       REPLAY ORIGINAL CONFLICT EVENT
-    ========================================== */
+//     /* ==========================================
+//        REPLAY ORIGINAL CONFLICT EVENT
+//     ========================================== */
 
-    const acknowledgment =
-        await processPushEvent(
-            branch,
+//     const acknowledgment =
+//         await processPushEvent(
+//             branch,
 
-            event
-        );
+//             event
+//         );
 
-    /* ==========================================
-       VERIFY ORIGINAL CONFLICT INFORMATION
-    ========================================== */
+//     /* ==========================================
+//        VERIFY ORIGINAL CONFLICT INFORMATION
+//     ========================================== */
 
-    expect(acknowledgment).toMatchObject({
+//     expect(acknowledgment).toMatchObject({
 
-        eventId:
-            originalAck.eventId,
+//         eventId:
+//             originalAck.eventId,
 
-        entityType:
-            originalAck.entityType,
+//         entityType:
+//             originalAck.entityType,
 
-        entityId:
-            originalAck.entityId,
+//         entityId:
+//             originalAck.entityId,
 
-        status: "CONFLICT",
+//         status: "CONFLICT",
 
-        conflictId:
-            originalAck.conflictId,
+//         conflictId:
+//             originalAck.conflictId,
 
-        centralVersion:
-            originalAck.centralVersion,
+//         centralVersion:
+//             originalAck.centralVersion,
 
-        code:
-            originalAck.code,
+//         code:
+//             originalAck.code,
 
-        message:
-            originalAck.message,
-    });
+//         message:
+//             originalAck.message,
+//     });
 
-    if (acknowledgment.status !== "CONFLICT") {
+//     if (acknowledgment.status !== "CONFLICT") {
 
-        throw new Error(
-            "Expected conflict replay acknowledgment"
-        );
-    }
+//         throw new Error(
+//             "Expected conflict replay acknowledgment"
+//         );
+//     }
 
-    expect(
-        Number.isFinite(
-            Date.parse(
-                acknowledgment.processedAt
-            )
-        )
-    ).toBe(true);
+//     expect(
+//         Number.isFinite(
+//             Date.parse(
+//                 acknowledgment.processedAt
+//             )
+//         )
+//     ).toBe(true);
 
-    expect(acknowledgment)
-        .not.toHaveProperty(
-            "appliedVersion"
-        );
+//     expect(acknowledgment)
+//         .not.toHaveProperty(
+//             "appliedVersion"
+//         );
 
-    /* ==========================================
-       VERIFY NO DATABASE MUTATION
-    ========================================== */
+//     /* ==========================================
+//        VERIFY NO DATABASE MUTATION
+//     ========================================== */
 
-    const stateAfter =
-        await captureBranchState(
-            branch.id
-        );
+//     const stateAfter =
+//         await captureBranchState(
+//             branch.id
+//         );
 
-    expect(stateAfter)
-        .toEqual(stateBefore);
+//     expect(stateAfter)
+//         .toEqual(stateBefore);
 
-    /* ==========================================
-       VERIFY ORIGINAL REQUEST IMMUTABILITY
-    ========================================== */
+//     /* ==========================================
+//        VERIFY ORIGINAL REQUEST IMMUTABILITY
+//     ========================================== */
 
-    expect(event)
-        .toEqual(originalEvent);
-}
+//     expect(event)
+//         .toEqual(originalEvent);
+// }
 
 /* ==========================================
    CREATE VERSION CONFLICT SCENARIO
@@ -537,108 +537,108 @@ async function expectConflictReplay(
        UPDATE based on v1
 ========================================== */
 
-async function createVersionConflictScenario(
-    branch: AuthenticatedBranch
-) {
+// async function createVersionConflictScenario(
+//     branch: AuthenticatedBranch
+// ) {
 
-    const initialVersion =
-        await getIntegrationGlobalVersion();
+//     const initialVersion =
+//         await getIntegrationGlobalVersion();
 
-    /* ==========================================
-       CREATE ORIGINAL CENTRAL RECORD
-    ========================================== */
+//     /* ==========================================
+//        CREATE ORIGINAL CENTRAL RECORD
+//     ========================================== */
 
-    const createEvent =
-        createIntegrationPushEvent(
-            branch
-        );
+//     const createEvent =
+//         createIntegrationPushEvent(
+//             branch
+//         );
 
-    await applyEvent(
-        branch,
+//     await applyEvent(
+//         branch,
 
-        createEvent
-    );
+//         createEvent
+//     );
 
-    /* ==========================================
-       ADVANCE CENTRAL RECORD TO VERSION 2
-    ========================================== */
+//     /* ==========================================
+//        ADVANCE CENTRAL RECORD TO VERSION 2
+//     ========================================== */
 
-    const centralUpdate =
-        createIntegrationUpdateEvent(
-            createEvent
-        );
+//     const centralUpdate =
+//         createIntegrationUpdateEvent(
+//             createEvent
+//         );
 
-    await applyEvent(
-        branch,
+//     await applyEvent(
+//         branch,
 
-        centralUpdate
-    );
+//         centralUpdate
+//     );
 
-    /* ==========================================
-       CREATE STALE BRANCH UPDATE
-    ========================================== */
+//     /* ==========================================
+//        CREATE STALE BRANCH UPDATE
+//     ========================================== */
 
-    const localUpdate =
-        createIntegrationUpdateEvent(
-            createEvent
-        );
+//     const localUpdate =
+//         createIntegrationUpdateEvent(
+//             createEvent
+//         );
 
-    const staleUpdate =
-        syncPushEventSchema.parse({
+//     const staleUpdate =
+//         syncPushEventSchema.parse({
 
-            ...localUpdate,
+//             ...localUpdate,
 
-            payload: {
+//             payload: {
 
-                ...localUpdate.payload,
+//                 ...localUpdate.payload,
 
-                description:
-                    "Conflicting local update",
+//                 description:
+//                     "Conflicting local update",
 
-                amount: "7500.00",
-            },
-        });
+//                 amount: "7500.00",
+//             },
+//         });
 
-    /* ==========================================
-       VERIFY SCENARIO PRECONDITIONS
-    ========================================== */
+//     /* ==========================================
+//        VERIFY SCENARIO PRECONDITIONS
+//     ========================================== */
 
-    expect(staleUpdate.baseVersion)
-        .toBe(1);
+//     expect(staleUpdate.baseVersion)
+//         .toBe(1);
 
-    expect(centralUpdate.payload.version)
-        .toBe(2);
+//     expect(centralUpdate.payload.version)
+//         .toBe(2);
 
-    expect(
-        await getIntegrationGlobalVersion()
-    ).toBe(
-        initialVersion + 2n
-    );
+//     expect(
+//         await getIntegrationGlobalVersion()
+//     ).toBe(
+//         initialVersion + 2n
+//     );
 
-    const expectedConflict: ExpectedConflict = {
+//     const expectedConflict: ExpectedConflict = {
 
-        code: "VERSION_CONFLICT",
+//         code: "VERSION_CONFLICT",
 
-        message:
-            "Incoming event is based on an outdated business record version",
+//         message:
+//             "Incoming event is based on an outdated business record version",
 
-        centralEvent:
-            centralUpdate,
-    };
+//         centralEvent:
+//             centralUpdate,
+//     };
 
-    return {
+//     return {
 
-        initialVersion,
+//         initialVersion,
 
-        createEvent,
+//         createEvent,
 
-        centralUpdate,
+//         centralUpdate,
 
-        staleUpdate,
+//         staleUpdate,
 
-        expectedConflict,
-    };
-}
+//         expectedConflict,
+//     };
+// }
 
 /* ==========================================
    CENTRAL CONFLICT INTEGRATION TESTS

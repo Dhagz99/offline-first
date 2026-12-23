@@ -19,6 +19,7 @@ import type {
     CreatePushBusinessRecordEvent,
     UpdatePushBusinessRecordEvent,
     DeletePushBusinessRecordEvent,
+     CreatePushConflictInput,
 } from "../push-repository.types";
 
 import {
@@ -32,6 +33,7 @@ import {
     deletePushBusinessRecordRepo,
     createPushInboxEventRepo,
     createPushChangeLogRepo,
+    createPushConflictRepo,
 } from "../push.repository";
 
 /* ==========================================
@@ -59,13 +61,22 @@ const DELETED_AT =
 const PAYLOAD_HASH =
     "a".repeat(64);
 
+const CONFLICT_ID =
+    "3d75b14c-f2a9-4c61-9a70-8f214fe632c1";
+
+const OTHER_ENTITY_ID =
+    "91bd6c2e-6e04-4f82-a745-7d8a12ce5379";
+
+const OTHER_BRANCH_ID =
+    "8c6f1d52-31b7-4a09-98ef-c1b2d3e4f567";
+
 /* ==========================================
    PRISMA TRANSACTION MOCK
 ========================================== */
-
 function createTransactionMock() {
 
     const businessRecord = {
+
         findFirst: vi.fn(),
 
         findUnique: vi.fn(),
@@ -76,24 +87,45 @@ function createTransactionMock() {
     };
 
     const syncInbox = {
+
         findUnique: vi.fn(),
 
         create: vi.fn(),
     };
 
     const syncConflict = {
+
         findUnique: vi.fn(),
+
+        create: vi.fn(),
+    };
+
+    const syncChangeLog = {
+
+        create: vi.fn(),
+    };
+
+    const syncVersionCounter = {
+
+        update: vi.fn(),
     };
 
     const tx = {
+
         businessRecord,
 
         syncInbox,
 
         syncConflict,
+
+        syncChangeLog,
+
+        syncVersionCounter,
+
     } as unknown as Prisma.TransactionClient;
 
     return {
+
         tx,
 
         businessRecord,
@@ -101,6 +133,10 @@ function createTransactionMock() {
         syncInbox,
 
         syncConflict,
+
+        syncChangeLog,
+
+        syncVersionCounter,
     };
 }
 
@@ -217,6 +253,89 @@ function createDeleteEvent():
         },
 
         createdAt: DELETED_AT,
+    };
+}
+/* ==========================================
+   CENTRAL RECORD FIXTURE
+========================================== */
+
+function createCentralRecord(
+
+    overrides: Partial<BusinessRecord> = {}
+
+): BusinessRecord {
+
+    return {
+
+        id: ENTITY_ID,
+
+        branchId: BRANCH_ID,
+
+        referenceNumber:
+            "TEST-PUSH-001",
+
+        description:
+            "Committed Central business record",
+
+        amount: {
+
+            toFixed: () => "3500.00",
+
+        } as unknown as BusinessRecord["amount"],
+
+        version: 4,
+
+        isDeleted: false,
+
+        deletedAt: null,
+
+        createdAt:
+            new Date(CREATED_AT),
+
+        updatedAt:
+            new Date(UPDATED_AT),
+
+        ...overrides,
+    };
+}
+
+/* ==========================================
+   CONFLICT INPUT FIXTURE
+========================================== */
+
+function createConflictInput():
+
+    CreatePushConflictInput {
+
+    const event =
+        createUpdateEvent();
+
+    const centralRecord =
+        createCentralRecord();
+
+    return {
+
+        event,
+
+        payloadHash: PAYLOAD_HASH,
+
+        centralRecord,
+
+        decision: {
+
+            status: "CONFLICT",
+
+            code: "VERSION_CONFLICT",
+
+            message:
+                "Incoming event is based on an outdated business record version",
+
+            centralVersion:
+                centralRecord.version,
+
+            conflictingRecordId:
+                centralRecord.id,
+        },
     };
 }
 
@@ -391,6 +510,658 @@ describe("Central push repository", () => {
             },
         });
     });
+    
+    /* ==========================================
+   CREATE SYNCHRONIZATION CONFLICT
+========================================== */
+
+describe("Conflict persistence", () => {
+
+    /* ==========================================
+       1. VERSION CONFLICT
+    ========================================== */
+
+    it(
+        "persists event identity, classification and record snapshots",
+        async () => {
+
+            const input =
+                createConflictInput();
+
+            const persistedConflict = {
+
+                id: CONFLICT_ID,
+
+                eventId: EVENT_ID,
+
+                code: "VERSION_CONFLICT",
+
+                status: "PENDING",
+            };
+
+            mocks.syncConflict.create
+                .mockResolvedValue(
+                    persistedConflict
+                );
+
+            const result =
+                await createPushConflictRepo(
+
+                    mocks.tx,
+
+                    input
+                );
+
+            expect(
+                mocks.syncConflict.create
+            ).toHaveBeenCalledExactlyOnceWith({
+
+                data: {
+
+                    eventId: EVENT_ID,
+
+                    branchId: BRANCH_ID,
+
+                    entityType:
+                        "BUSINESS_RECORD",
+
+                    entityId: ENTITY_ID,
+
+                    operation: "UPDATE",
+
+                    payloadHash:
+                        PAYLOAD_HASH,
+
+                    code:
+                        "VERSION_CONFLICT",
+
+                    localPayload:
+                        input.event.payload,
+
+                    centralPayload: {
+
+                        id: ENTITY_ID,
+
+                        branchId: BRANCH_ID,
+
+                        referenceNumber:
+                            "TEST-PUSH-001",
+
+                        description:
+                            "Committed Central business record",
+
+                        amount: "3500.00",
+
+                        version: 4,
+
+                        isDeleted: false,
+
+                        deletedAt: null,
+
+                        createdAt:
+                            CREATED_AT,
+
+                        updatedAt:
+                            UPDATED_AT,
+                    },
+
+                    localVersion: 2,
+
+                    centralVersion: 4,
+
+                    reason:
+                        input.decision.message,
+
+                    status: "PENDING",
+                },
+            });
+
+            expect(result)
+                .toEqual(persistedConflict);
+        }
+    );
+
+    /* ==========================================
+       2. EXISTING ENTITY CONFLICT
+    ========================================== */
+
+    it(
+        "persists ENTITY_ALREADY_EXISTS for a CREATE event",
+        async () => {
+
+            const input =
+                createConflictInput();
+
+            input.event =
+                createEvent();
+
+            input.decision = {
+
+                ...input.decision,
+
+                code:
+                    "ENTITY_ALREADY_EXISTS",
+
+                message:
+                    "Business record already exists",
+            };
+
+            await createPushConflictRepo(
+
+                mocks.tx,
+
+                input
+            );
+
+            expect(
+                mocks.syncConflict.create
+            ).toHaveBeenCalledWith({
+
+                data: expect.objectContaining({
+
+                    operation: "CREATE",
+
+                    code:
+                        "ENTITY_ALREADY_EXISTS",
+
+                    localVersion: 1,
+
+                    centralVersion: 4,
+
+                    status: "PENDING",
+                }),
+            });
+        }
+    );
+
+    /* ==========================================
+       3. DELETED ENTITY CONFLICT
+    ========================================== */
+
+    it(
+        "preserves the soft-deleted Central record snapshot",
+        async () => {
+
+            const input =
+                createConflictInput();
+
+            input.centralRecord =
+                createCentralRecord({
+
+                    isDeleted: true,
+
+                    deletedAt:
+                        new Date(DELETED_AT),
+
+                    updatedAt:
+                        new Date(DELETED_AT),
+                });
+
+            input.decision = {
+
+                ...input.decision,
+
+                code: "ENTITY_DELETED",
+
+                message:
+                    "Business record has already been deleted",
+            };
+
+            await createPushConflictRepo(
+
+                mocks.tx,
+
+                input
+            );
+
+            expect(
+                mocks.syncConflict.create
+            ).toHaveBeenCalledWith({
+
+                data: expect.objectContaining({
+
+                    code: "ENTITY_DELETED",
+
+                    centralPayload:
+                        expect.objectContaining({
+
+                            id: ENTITY_ID,
+
+                            isDeleted: true,
+
+                            deletedAt:
+                                DELETED_AT,
+
+                            updatedAt:
+                                DELETED_AT,
+
+                            version: 4,
+                        }),
+                }),
+            });
+        }
+    );
+
+    /* ==========================================
+       4. REFERENCE CONFLICT
+    ========================================== */
+
+    it(
+        "stores the reference owner snapshot without replacing the incoming entity ID",
+        async () => {
+
+            const input =
+                createConflictInput();
+
+            input.event =
+                createEvent();
+
+            input.centralRecord =
+                createCentralRecord({
+
+                    id: OTHER_ENTITY_ID,
+
+                    version: 5,
+                });
+
+            input.decision = {
+
+                status: "CONFLICT",
+
+                code: "REFERENCE_CONFLICT",
+
+                message:
+                    "Reference number belongs to another business record",
+
+                centralVersion: 5,
+
+                conflictingRecordId:
+                    OTHER_ENTITY_ID,
+            };
+
+            await createPushConflictRepo(
+
+                mocks.tx,
+
+                input
+            );
+
+            expect(
+                mocks.syncConflict.create
+            ).toHaveBeenCalledWith({
+
+                data: expect.objectContaining({
+
+                    entityId: ENTITY_ID,
+
+                    code: "REFERENCE_CONFLICT",
+
+                    localVersion: 1,
+
+                    centralVersion: 5,
+
+                    localPayload:
+                        expect.objectContaining({
+
+                            id: ENTITY_ID,
+                        }),
+
+                    centralPayload:
+                        expect.objectContaining({
+
+                            id: OTHER_ENTITY_ID,
+
+                            version: 5,
+
+                            referenceNumber:
+                                "TEST-PUSH-001",
+                        }),
+                }),
+            });
+        }
+    );
+
+    /* ==========================================
+       5. CROSS-BRANCH PROTECTION
+    ========================================== */
+
+    it(
+        "rejects a Central snapshot belonging to another branch",
+        async () => {
+
+            const input =
+                createConflictInput();
+
+            input.centralRecord = {
+
+                ...input.centralRecord,
+
+                branchId:
+                    OTHER_BRANCH_ID,
+            };
+
+            await expect(
+
+                createPushConflictRepo(
+
+                    mocks.tx,
+
+                    input
+                )
+
+            ).rejects.toThrow(
+
+                "Conflict record does not belong to the event branch"
+            );
+
+            expect(
+                mocks.syncConflict.create
+            ).not.toHaveBeenCalled();
+        }
+    );
+
+    /* ==========================================
+       6. CLASSIFICATION IDENTITY PROTECTION
+    ========================================== */
+
+    it(
+        "rejects a record that does not match the classified conflict identity",
+        async () => {
+
+            const input =
+                createConflictInput();
+
+            input.decision = {
+
+                ...input.decision,
+
+                conflictingRecordId:
+                    OTHER_ENTITY_ID,
+            };
+
+            await expect(
+
+                createPushConflictRepo(
+
+                    mocks.tx,
+
+                    input
+                )
+
+            ).rejects.toThrow(
+
+                "Conflict record does not match the classification decision"
+            );
+
+            expect(
+                mocks.syncConflict.create
+            ).not.toHaveBeenCalled();
+        }
+    );
+
+    /* ==========================================
+       7. CLASSIFICATION VERSION PROTECTION
+    ========================================== */
+
+    it(
+        "rejects a Central snapshot with an unexpected version",
+        async () => {
+
+            const input =
+                createConflictInput();
+
+            input.decision = {
+
+                ...input.decision,
+
+                centralVersion: 3,
+            };
+
+            await expect(
+
+                createPushConflictRepo(
+
+                    mocks.tx,
+
+                    input
+                )
+
+            ).rejects.toThrow(
+
+                "Conflict record version does not match the classification decision"
+            );
+
+            expect(
+                mocks.syncConflict.create
+            ).not.toHaveBeenCalled();
+        }
+    );
+
+    /* ==========================================
+       8. ENTITY TARGET PROTECTION
+    ========================================== */
+
+    it(
+        "rejects an unrelated entity for a non-reference conflict",
+        async () => {
+
+            const input =
+                createConflictInput();
+
+            input.centralRecord = {
+
+                ...input.centralRecord,
+
+                id: OTHER_ENTITY_ID,
+            };
+
+            input.decision = {
+
+                ...input.decision,
+
+                conflictingRecordId:
+                    OTHER_ENTITY_ID,
+            };
+
+            await expect(
+
+                createPushConflictRepo(
+
+                    mocks.tx,
+
+                    input
+                )
+
+            ).rejects.toThrow(
+
+                "Conflict record does not match the event entity"
+            );
+
+            expect(
+                mocks.syncConflict.create
+            ).not.toHaveBeenCalled();
+        }
+    );
+
+    /* ==========================================
+       9. REFERENCE TARGET PROTECTION
+    ========================================== */
+
+    it(
+        "rejects a reference conflict against the same entity",
+        async () => {
+
+            const input =
+                createConflictInput();
+
+            input.decision = {
+
+                ...input.decision,
+
+                code: "REFERENCE_CONFLICT",
+            };
+
+            await expect(
+
+                createPushConflictRepo(
+
+                    mocks.tx,
+
+                    input
+                )
+
+            ).rejects.toThrow(
+
+                "Reference conflict must belong to another business record"
+            );
+
+            expect(
+                mocks.syncConflict.create
+            ).not.toHaveBeenCalled();
+        }
+    );
+
+    /* ==========================================
+       10. REFERENCE NUMBER PROTECTION
+    ========================================== */
+
+    it(
+        "rejects a reference snapshot with a different reference number",
+        async () => {
+
+            const input =
+                createConflictInput();
+
+            input.centralRecord = {
+
+                ...input.centralRecord,
+
+                id: OTHER_ENTITY_ID,
+
+                referenceNumber:
+                    "UNRELATED-REFERENCE",
+            };
+
+            input.decision = {
+
+                ...input.decision,
+
+                code: "REFERENCE_CONFLICT",
+
+                conflictingRecordId:
+                    OTHER_ENTITY_ID,
+            };
+
+            await expect(
+
+                createPushConflictRepo(
+
+                    mocks.tx,
+
+                    input
+                )
+
+            ).rejects.toThrow(
+
+                "Conflict record reference does not match the incoming reference"
+            );
+
+            expect(
+                mocks.syncConflict.create
+            ).not.toHaveBeenCalled();
+        }
+    );
+
+    /* ==========================================
+       11. EVENT HASH PROTECTION
+    ========================================== */
+
+    it(
+        "rejects an invalid synchronization event hash",
+        async () => {
+
+            const input =
+                createConflictInput();
+
+            input.payloadHash =
+                "invalid-hash";
+
+            await expect(
+
+                createPushConflictRepo(
+
+                    mocks.tx,
+
+                    input
+                )
+
+            ).rejects.toThrow(
+
+                "Invalid synchronization event payload hash"
+            );
+
+            expect(
+                mocks.syncConflict.create
+            ).not.toHaveBeenCalled();
+        }
+    );
+
+    /* ==========================================
+       12. TRANSACTION ISOLATION AND ERRORS
+    ========================================== */
+
+    it(
+        "propagates database errors without mutating other synchronization tables",
+        async () => {
+
+            const input =
+                createConflictInput();
+
+            const error =
+                new Error(
+                    "Conflict persistence failed"
+                );
+
+            mocks.syncConflict.create
+                .mockRejectedValue(error);
+
+            await expect(
+
+                createPushConflictRepo(
+
+                    mocks.tx,
+
+                    input
+                )
+
+            ).rejects.toBe(error);
+
+            expect(
+                mocks.syncConflict.create
+            ).toHaveBeenCalledTimes(1);
+
+            expect(
+                mocks.businessRecord.create
+            ).not.toHaveBeenCalled();
+
+            expect(
+                mocks.businessRecord.updateMany
+            ).not.toHaveBeenCalled();
+
+            expect(
+                mocks.syncInbox.create
+            ).not.toHaveBeenCalled();
+
+            expect(
+                mocks.syncChangeLog.create
+            ).not.toHaveBeenCalled();
+
+            expect(
+                mocks.syncVersionCounter.update
+            ).not.toHaveBeenCalled();
+        }
+    );
+});
 
     /* ==========================================
        CREATE BUSINESS RECORD

@@ -1,6 +1,5 @@
 import {
     syncPushEventSchema,
-
     type SyncPushEvent,
     type SyncPushAck,
 } from "@repo/shared";
@@ -8,6 +7,7 @@ import {
 import type {
     BusinessRecord,
     Prisma,
+    SyncConflict,
 } from "../../../../generated/prisma/client";
 
 import type {
@@ -25,6 +25,8 @@ import {
     findPushBusinessRecordByReferenceRepo,
     findPushConflictRepo,
 
+    createPushConflictRepo,
+
     createPushBusinessRecordRepo,
     updatePushBusinessRecordRepo,
     deletePushBusinessRecordRepo,
@@ -36,6 +38,7 @@ import {
 import {
     createAppliedAck,
     createDuplicateAck,
+    createConflictAck,
     createRejectedAck,
     createRetryableAck,
 } from "./push-response.builder";
@@ -44,15 +47,79 @@ import {
     hashPushEvent,
 } from "./push-event.hash";
 
+import {
+    classifyPushOperation,
+    classifyPushReference,
+} from "./push-conflict.classifier";
+
+import type {
+    PushConflictDecision,
+} from "./push-conflict.types";
+
+/* ==========================================
+   BUILD PERSISTED CONFLICT ACKNOWLEDGMENT
+========================================== */
+
+function createPersistedConflictAck(
+    event: SyncPushEvent,
+    conflict: SyncConflict
+): SyncPushAck {
+
+    return createConflictAck(
+        event,
+        {
+            conflictId: conflict.id,
+            centralVersion: conflict.centralVersion,
+            code: conflict.code,
+            message: conflict.reason,
+        }
+    );
+}
+
+/* ==========================================
+   PERSIST CLASSIFIED SYNCHRONIZATION CONFLICT
+========================================== */
+
+async function persistClassifiedConflict(
+    tx: Prisma.TransactionClient,
+    event: SyncPushEvent,
+    payloadHash: string,
+    decision: PushConflictDecision,
+    centralRecord: BusinessRecord
+): Promise<SyncPushAck> {
+
+    /* ==========================================
+       PERSIST CONFLICT INSIDE TRANSACTION
+    ========================================== */
+
+    const conflict =
+        await createPushConflictRepo(
+            tx,
+            {
+                event,
+                payloadHash,
+                decision,
+                centralRecord,
+            }
+        );
+
+    /* ==========================================
+       BUILD ACKNOWLEDGMENT FROM PERSISTED DATA
+    ========================================== */
+
+    return createPersistedConflictAck(
+        event,
+        conflict
+    );
+}
+
 /* ==========================================
    TRANSACTIONAL EVENT PROCESSING
 ========================================== */
 
 async function persistEvent(
     tx: Prisma.TransactionClient,
-
     event: SyncPushEvent,
-
     payloadHash: string
 ): Promise<SyncPushAck> {
 
@@ -69,6 +136,7 @@ async function persistEvent(
     if (existingInbox) {
 
         const isSameEvent =
+
             existingInbox.branchId.toLowerCase() ===
                 event.branchId.toLowerCase() &&
 
@@ -85,6 +153,7 @@ async function persistEvent(
                 payloadHash;
 
         if (!isSameEvent) {
+
             return createRejectedAck(
                 event,
                 {
@@ -111,10 +180,33 @@ async function persistEvent(
 
     if (existingConflict) {
 
-        if (
-            existingConflict.branchId.toLowerCase() !==
-                event.branchId.toLowerCase()
-        ) {
+        /* ==========================================
+           2.1 VERIFY CONFLICT EVENT IDENTITY
+        ========================================== */
+
+        const isSameEvent =
+
+            existingConflict.branchId.toLowerCase() ===
+                event.branchId.toLowerCase() &&
+
+            existingConflict.entityType ===
+                event.entityType &&
+
+            existingConflict.entityId.toLowerCase() ===
+                event.entityId.toLowerCase() &&
+
+            existingConflict.operation ===
+                event.operation &&
+
+            existingConflict.payloadHash ===
+                payloadHash;
+
+        /* ==========================================
+           2.2 REJECT MODIFIED EVENT ID REUSE
+        ========================================== */
+
+        if (!isSameEvent) {
+
             return createRejectedAck(
                 event,
                 {
@@ -126,14 +218,16 @@ async function persistEvent(
             );
         }
 
-        return createRetryableAck(
-            event,
-            {
-                code: "DEPENDENCY_NOT_READY",
+        /* ==========================================
+           2.3 REPLAY ORIGINAL CONFLICT
 
-                message:
-                    "Existing synchronization conflict requires resolution",
-            }
+           Return persisted conflict information.
+           Do not reclassify or mutate the record.
+        ========================================== */
+
+        return createPersistedConflictAck(
+            event,
+            existingConflict
         );
     }
 
@@ -149,15 +243,14 @@ async function persistEvent(
 
     if (
         identity &&
-
         identity.branchId.toLowerCase() !==
             event.branchId.toLowerCase()
     ) {
+
         return createRejectedAck(
             event,
             {
-                code:
-                    "ENTITY_OWNERSHIP_MISMATCH",
+                code: "ENTITY_OWNERSHIP_MISMATCH",
 
                 message:
                     "Business record ownership does not match",
@@ -174,74 +267,81 @@ async function persistEvent(
             tx,
             {
                 branchId: event.branchId,
-
                 entityId: event.entityId,
             }
         );
 
     /* ==========================================
-       5. VERIFY OPERATION PRECONDITIONS
+       5. CLASSIFY OPERATION PRECONDITIONS
     ========================================== */
 
-    if (event.operation === "CREATE") {
+    const operationDecision =
+        classifyPushOperation({
+            event,
+            currentRecord,
+        });
 
-        if (currentRecord) {
-            return createRetryableAck(
-                event,
-                {
-                    code: "DEPENDENCY_NOT_READY",
+    /* ==========================================
+       5.1 RETRYABLE DEPENDENCY
+    ========================================== */
 
-                    message:
-                        "Existing business record requires conflict handling",
-                }
-            );
-        }
+    if (
+        operationDecision.status ===
+        "RETRYABLE_ERROR"
+    ) {
 
-    } else {
+        return createRetryableAck(
+            event,
+            {
+                code: operationDecision.code,
+                message: operationDecision.message,
+            }
+        );
+    }
+
+    /* ==========================================
+       5.2 PERSIST OPERATION CONFLICT
+    ========================================== */
+
+    if (
+        operationDecision.status ===
+        "CONFLICT"
+    ) {
 
         if (!currentRecord) {
-            return createRetryableAck(
-                event,
-                {
-                    code: "DEPENDENCY_NOT_READY",
 
-                    message:
-                        "Required business record is not yet available",
-                }
+            throw new Error(
+                "Operation conflict requires a Central record"
             );
         }
 
-        if (currentRecord.isDeleted) {
-            return createRetryableAck(
-                event,
-                {
-                    code: "DEPENDENCY_NOT_READY",
+        return persistClassifiedConflict(
+            tx,
+            event,
+            payloadHash,
+            operationDecision,
+            currentRecord
+        );
+    }
 
-                    message:
-                        "Deleted business record requires conflict handling",
-                }
-            );
-        }
+    /* ==========================================
+       5.3 VERIFY IMMUTABLE CREATION TIMESTAMP
+    ========================================== */
 
-        if (
-            currentRecord.version !==
-                event.baseVersion
-        ) {
-            return createRetryableAck(
-                event,
-                {
-                    code: "DEPENDENCY_NOT_READY",
+    if (event.operation !== "CREATE") {
 
-                    message:
-                        "Business record version does not match",
-                }
+        if (!currentRecord) {
+
+            throw new Error(
+                "UPDATE and DELETE require an existing Central record"
             );
         }
 
         if (
             currentRecord.createdAt.getTime() !==
-                Date.parse(event.payload.createdAt)
+            Date.parse(event.payload.createdAt)
         ) {
+
             return createRejectedAck(
                 event,
                 {
@@ -255,7 +355,7 @@ async function persistEvent(
     }
 
     /* ==========================================
-       6. VERIFY REFERENCE NUMBER
+       6. CLASSIFY REFERENCE NUMBER
     ========================================== */
 
     if (event.operation !== "DELETE") {
@@ -264,27 +364,59 @@ async function persistEvent(
             await findPushBusinessRecordByReferenceRepo(
                 tx,
                 {
-                    branchId:
-                        event.branchId,
+                    branchId: event.branchId,
 
                     referenceNumber:
                         event.payload.referenceNumber,
                 }
             );
 
-        if (
-            existingReference &&
+        const referenceDecision =
+            classifyPushReference({
+                event,
+                currentRecord,
+                existingReference,
+            });
 
-            existingReference.id.toLowerCase() !==
-                event.entityId.toLowerCase()
+        /* ==========================================
+           6.1 PERSIST REFERENCE CONFLICT
+        ========================================== */
+
+        if (
+            referenceDecision.status ===
+            "CONFLICT"
         ) {
+
+            if (!existingReference) {
+
+                throw new Error(
+                    "Reference conflict requires a Central record"
+                );
+            }
+
+            return persistClassifiedConflict(
+                tx,
+                event,
+                payloadHash,
+                referenceDecision,
+                existingReference
+            );
+        }
+
+        /* ==========================================
+           6.2 HANDLE RETRYABLE CLASSIFICATION
+        ========================================== */
+
+        if (
+            referenceDecision.status ===
+            "RETRYABLE_ERROR"
+        ) {
+
             return createRetryableAck(
                 event,
                 {
-                    code: "DEPENDENCY_NOT_READY",
-
-                    message:
-                        "Reference number requires conflict handling",
+                    code: referenceDecision.code,
+                    message: referenceDecision.message,
                 }
             );
         }
@@ -294,14 +426,18 @@ async function persistEvent(
        7. APPLY BUSINESS RECORD MUTATION
     ========================================== */
 
-    let persistedRecord:
-        BusinessRecord | null;
+    let persistedRecord: BusinessRecord | null;
 
     switch (event.operation) {
+
+        /* ==========================================
+           7.1 CREATE BUSINESS RECORD
+        ========================================== */
 
         case "CREATE": {
 
             if (event.baseVersion !== null) {
+
                 throw new Error(
                     "Invalid CREATE base version"
                 );
@@ -322,9 +458,14 @@ async function persistEvent(
             break;
         }
 
+        /* ==========================================
+           7.2 UPDATE BUSINESS RECORD
+        ========================================== */
+
         case "UPDATE": {
 
             if (event.baseVersion === null) {
+
                 throw new Error(
                     "UPDATE requires a base version"
                 );
@@ -338,17 +479,21 @@ async function persistEvent(
 
                         operation: "UPDATE",
 
-                        baseVersion:
-                            event.baseVersion,
+                        baseVersion: event.baseVersion,
                     }
                 );
 
             break;
         }
 
+        /* ==========================================
+           7.3 DELETE BUSINESS RECORD
+        ========================================== */
+
         case "DELETE": {
 
             if (event.baseVersion === null) {
+
                 throw new Error(
                     "DELETE requires a base version"
                 );
@@ -362,8 +507,7 @@ async function persistEvent(
 
                         operation: "DELETE",
 
-                        baseVersion:
-                            event.baseVersion,
+                        baseVersion: event.baseVersion,
                     }
                 );
 
@@ -376,6 +520,7 @@ async function persistEvent(
     ========================================== */
 
     if (!persistedRecord) {
+
         throw new Error(
             "Business record mutation did not complete"
         );
@@ -383,8 +528,9 @@ async function persistEvent(
 
     if (
         persistedRecord.version !==
-            event.payload.version
+        event.payload.version
     ) {
+
         throw new Error(
             "Persisted business record version mismatch"
         );
@@ -398,7 +544,6 @@ async function persistEvent(
         tx,
         {
             event,
-
             payloadHash,
         }
     );
@@ -409,9 +554,7 @@ async function persistEvent(
 
     await createPushChangeLogRepo(
         tx,
-
         event,
-
         persistedRecord
     );
 
@@ -421,7 +564,6 @@ async function persistEvent(
 
     return createAppliedAck(
         event,
-
         persistedRecord.version
     );
 }
@@ -432,7 +574,6 @@ async function persistEvent(
 
 export async function persistPushEvent(
     branch: AuthenticatedBranch,
-
     event: SyncPushEvent
 ): Promise<SyncPushAck> {
 
@@ -442,8 +583,9 @@ export async function persistPushEvent(
 
     if (
         branch.id.toLowerCase() !==
-            event.branchId.toLowerCase()
+        event.branchId.toLowerCase()
     ) {
+
         return createRejectedAck(
             event,
             {
@@ -463,6 +605,7 @@ export async function persistPushEvent(
         syncPushEventSchema.safeParse(event);
 
     if (!validation.success) {
+
         return createRejectedAck(
             event,
             {
@@ -473,6 +616,10 @@ export async function persistPushEvent(
             }
         );
     }
+
+    /* ==========================================
+       PREPARE VALIDATED EVENT AND PAYLOAD HASH
+    ========================================== */
 
     const validatedEvent =
         validation.data;
@@ -489,9 +636,7 @@ export async function persistPushEvent(
 
             return persistEvent(
                 tx,
-
                 validatedEvent,
-
                 payloadHash
             );
         }
